@@ -1,0 +1,13 @@
+name = "fintrack-inbox"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# Create the namespace with:  npx wrangler kv namespace create INBOX
+# then paste the id it prints below.
+[[kv_namespaces]]
+binding = "INBOX"
+id = "63d6f9e106e342369c0a57277277e5ad"
+
+
+workers_dev = true
+preview_urls = false
