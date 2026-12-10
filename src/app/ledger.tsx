@@ -1,0 +1,269 @@
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import {
+  addLoan, addLoanPayment, deleteLoan, ignoreClosed, listLoans, Loan, setLoanDueDate, settleLoan,
+} from '../db/db';
+import { toDateStr } from '../analytics';
+import { DateField } from '../components/DateField';
+import { LoanOverview } from '../components/LoanOverview';
+import { dueText, loanStats } from '../loanStats';
+import { inr } from '../format';
+import { C, Text, TextInput } from '../theme';
+import {
+  animateLayout, Button, Card, FadeIn, ListRow, ProgressBar, RADIUS, Segmented, SectionTitle,
+  SPACE,
+} from '../ui';
+
+const DIRECTIONS = [['lent', 'I lent'], ['borrowed', 'I borrowed']] as const;
+
+export default function Ledger() {
+  const db = useSQLiteContext();
+  const [loans, setLoans] = useState<Loan[]>([]);
+  const [person, setPerson] = useState('');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [direction, setDirection] = useState<'lent' | 'borrowed'>('lent');
+  const [open, setOpen] = useState<number | null>(null);
+  const [repay, setRepay] = useState('');
+  const [promised, setPromised] = useState<string | null>(null);
+  const today = toDateStr(new Date());
+
+  const load = useCallback(async () => {
+    setLoans(await listLoans(db));
+  }, [db]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load().catch(ignoreClosed);
+    }, [load]),
+  );
+
+  const owedToMe = loans.filter((l) => l.direction === 'lent').reduce((s, l) => s + l.outstanding, 0);
+  const iOwe = loans.filter((l) => l.direction === 'borrowed').reduce((s, l) => s + l.outstanding, 0);
+
+  const stats = useMemo(() => loanStats(loans, today), [loans, today]);
+
+  // Net per person across all their open loans (positive = they owe you).
+  const people = useMemo(() => {
+    const map = new Map<string, number>();
+    loans.forEach((l) => {
+      const sign = l.direction === 'lent' ? 1 : -1;
+      map.set(l.person, (map.get(l.person) ?? 0) + sign * l.outstanding);
+    });
+    return Array.from(map.entries()).filter(([, v]) => v !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  }, [loans]);
+
+  async function add() {
+    const v = Number(amount);
+    if (!person.trim() || !(v > 0)) return;
+    await addLoan(db, person, direction, v, note, promised);
+    setPromised(null);
+    setPerson('');
+    setAmount('');
+    setNote('');
+    animateLayout();
+    load();
+  }
+
+  async function record(l: Loan) {
+    const v = Number(repay);
+    if (!(v > 0)) return;
+    await addLoanPayment(db, l.id, v);
+    setRepay('');
+    animateLayout();
+    load();
+  }
+
+  function confirmDelete(l: Loan) {
+    Alert.alert('Delete this entry?', `${l.person} · ${inr(l.amount)}. This can't be undone.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive',
+        onPress: async () => {
+          await deleteLoan(db, l.id);
+          animateLayout();
+          setOpen(null);
+          load();
+        },
+      },
+    ]);
+  }
+
+  const sorted = [...loans].sort((a, b) => Number(a.outstanding === 0) - Number(b.outstanding === 0));
+
+  return (
+    <ScrollView
+      style={styles.container} contentContainerStyle={styles.content}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      automaticallyAdjustKeyboardInsets
+    >
+      <View style={styles.tiles}>
+        <FadeIn index={0} style={{ flex: 1 }}>
+          <Card style={styles.tile}>
+            <Text style={styles.tileLabel}>Owed to you</Text>
+            <Text style={[styles.tileValue, { color: C.green }]}>{inr(owedToMe)}</Text>
+          </Card>
+        </FadeIn>
+        <FadeIn index={1} style={{ flex: 1 }}>
+          <Card style={styles.tile}>
+            <Text style={styles.tileLabel}>You owe</Text>
+            <Text style={styles.tileValue}>{inr(iOwe)}</Text>
+          </Card>
+        </FadeIn>
+      </View>
+
+      <FadeIn index={2}>
+        <SectionTitle>Overview</SectionTitle>
+        <Card><LoanOverview stats={stats} /></Card>
+      </FadeIn>
+
+      {people.length > 0 ? (
+        <FadeIn index={2}>
+          <SectionTitle>By person</SectionTitle>
+          <Card>
+            {people.map(([name, net], i) => (
+              <ListRow
+                key={name} title={name} last={i === people.length - 1}
+                right={(
+                  <Text style={[styles.value, { color: net > 0 ? C.green : C.text }]}>
+                    {net > 0 ? `owes you ${inr(net)}` : `you owe ${inr(-net)}`}
+                  </Text>
+                )}
+              />
+            ))}
+          </Card>
+        </FadeIn>
+      ) : null}
+
+      <FadeIn index={3}>
+        <SectionTitle>Add</SectionTitle>
+        <Card style={styles.form}>
+          <Segmented
+            options={DIRECTIONS} value={direction}
+            onChange={(d) => {
+              animateLayout();
+              setDirection(d);
+            }}
+          />
+          <View style={styles.row}>
+            <TextInput
+              style={[styles.input, { flex: 2 }]} placeholder="Person"
+              value={person} onChangeText={setPerson}
+            />
+            <TextInput
+              style={[styles.input, { flex: 1 }]} placeholder="₹ amount" keyboardType="decimal-pad"
+              value={amount} onChangeText={setAmount}
+            />
+          </View>
+          <TextInput
+            style={styles.input} placeholder="Note (optional)" value={note} onChangeText={setNote}
+          />
+          <DateField label="Promised by" value={promised} onChange={setPromised} />
+          <Button title="Add" onPress={add} />
+        </Card>
+      </FadeIn>
+
+      <SectionTitle>Entries</SectionTitle>
+      {sorted.length === 0 ? <Text style={styles.empty}>Nothing yet.</Text> : null}
+      {sorted.length > 0 ? (
+        <Card>
+          {sorted.map((l, i) => {
+            const settled = l.outstanding === 0;
+            const isOpen = open === l.id;
+            const lent = l.direction === 'lent';
+            const subtitle =
+              `${lent ? 'You lent' : 'You borrowed'} ${inr(l.amount)} on ${l.created_at}` +
+              `${l.paid > 0 && !settled ? ` · repaid ${inr(l.paid)}` : ''}` +
+              `${l.note ? ` · ${l.note}` : ''}`;
+            return (
+              <FadeIn key={l.id} index={i}>
+                <ListRow
+                  title={`${l.person}${settled ? '  ✓ settled' : ''}`}
+                  subtitle={subtitle}
+                  last={i === sorted.length - 1 && !isOpen}
+                  right={(
+                    <Text style={[styles.value, { color: lent ? C.green : C.text }]}>
+                      {lent ? '+' : '-'}{inr(settled ? l.amount : l.outstanding)}
+                    </Text>
+                  )}
+                  onPress={() => {
+                    animateLayout();
+                    setOpen(isOpen ? null : l.id);
+                    setRepay('');
+                  }}
+                />
+                {(() => {
+                  const due = dueText(l.due_date, today, l.outstanding);
+                  return due ? (
+                    <View style={styles.dueLine}>
+                      <Text style={{ fontSize: 13, color: due.overdue ? C.red : C.muted }}>{due.text}</Text>
+                    </View>
+                  ) : null;
+                })()}
+                {l.paid > 0 && !settled ? (
+                  <View style={styles.progress}>
+                    <ProgressBar pct={l.paid / l.amount} color={C.green} height={6} />
+                  </View>
+                ) : null}
+                {isOpen ? (
+                  <View style={styles.panel}>
+                    {!settled ? (
+                      <>
+                        <DateField
+                          label="Promised by" value={l.due_date}
+                          onChange={async (d) => {
+                            await setLoanDueDate(db, l.id, d);
+                            load();
+                          }}
+                        />
+                        <TextInput
+                          style={[styles.input, { backgroundColor: C.tint }]} placeholder="Repayment ₹"
+                          keyboardType="decimal-pad" value={repay} onChangeText={setRepay}
+                        />
+                        <View style={styles.row}>
+                          <Button title="Record" style={{ flex: 1 }} onPress={() => record(l)} />
+                          <Button
+                            title="Settle all" variant="secondary" style={{ flex: 1 }}
+                            onPress={async () => {
+                              await settleLoan(db, l.id);
+                              animateLayout();
+                              load();
+                            }}
+                          />
+                        </View>
+                      </>
+                    ) : null}
+                    <Button title="Delete entry" variant="danger" onPress={() => confirmDelete(l)} />
+                  </View>
+                ) : null}
+              </FadeIn>
+            );
+          })}
+        </Card>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: C.bg },
+  content: { padding: SPACE.lg, paddingBottom: 40 },
+  tiles: { flexDirection: 'row', gap: SPACE.md },
+  tile: { padding: SPACE.lg },
+  tileLabel: { color: C.muted, fontSize: 13 },
+  tileValue: { fontSize: 26, fontWeight: '700', marginTop: SPACE.xs },
+  value: { fontSize: 15, fontWeight: '600', marginLeft: SPACE.sm },
+  form: { padding: SPACE.lg, gap: SPACE.md },
+  row: { flexDirection: 'row', gap: SPACE.sm },
+  input: {
+    backgroundColor: C.tint, borderRadius: RADIUS.md, padding: SPACE.md, fontSize: 16,
+  },
+  dueLine: { paddingHorizontal: SPACE.lg, paddingBottom: SPACE.sm, backgroundColor: C.card },
+  progress: { paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md, backgroundColor: C.card },
+  panel: { padding: SPACE.lg, gap: SPACE.sm, backgroundColor: C.card },
+  empty: { color: C.muted, marginLeft: SPACE.lg },
+});
