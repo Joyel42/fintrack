@@ -39,3 +39,11 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Cloud inbox secret
+inbox-worker/secret.txt
+inbox-worker/node_modules/
+inbox-worker/.wrangler/
+
+# logs
+expo.log
