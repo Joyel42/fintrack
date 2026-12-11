@@ -13,7 +13,7 @@ const ITEMS: Record<string, { label: string; icon: IconName; iconOff: IconName }
   index: { label: 'Home', icon: 'home', iconOff: 'home-outline' },
   transactions: { label: 'Transactions', icon: 'swap-horizontal', iconOff: 'swap-horizontal-outline' },
   insights: { label: 'Insights', icon: 'stats-chart', iconOff: 'stats-chart-outline' },
-  plan: { label: 'Plan', icon: 'locate', iconOff: 'locate-outline' },
+  plan: { label: 'Plan', icon: 'wallet', iconOff: 'wallet-outline' },
 };
 
 export const BAR_HEIGHT = 62;
