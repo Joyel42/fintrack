@@ -210,8 +210,8 @@ export default function Home() {
       r.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error,
     ).catch(() => {});
   }, []);
-  const { refreshing, onRefresh, round } = usePullRefresh(onResult);
-  const pull = usePullToRefresh(refreshing, onRefresh);
+  const { refreshing, onRefresh, round, added } = usePullRefresh(onResult);
+  const pull = usePullToRefresh(refreshing, onRefresh, added);
 
   useEffect(() => {
     if (!toast) return undefined;

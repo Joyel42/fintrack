@@ -72,8 +72,8 @@ const TXN_LIMIT = 5000;
 
 export default function Transactions() {
   const db = useSQLiteContext();
-  const { refreshing, onRefresh, round } = usePullRefresh();
-  const pull = usePullToRefresh(refreshing, onRefresh);
+  const { refreshing, onRefresh, round, added } = usePullRefresh();
+  const pull = usePullToRefresh(refreshing, onRefresh, added);
   const router = useRouter();
   const [txns, setTxns] = useState<Txn[]>([]);
   const [filter, setFilter] = useState<TypeFilterValue>('all');

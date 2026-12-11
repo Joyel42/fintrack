@@ -7,7 +7,7 @@ import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
-import { C, useChartColors } from '../theme';
+import { C, Text, useChartColors } from '../theme';
 import { motionReduced, useReduceTransparency } from '../ui';
 
 const THRESHOLD = 70; // pull this far (pt) and let go to refresh
@@ -16,12 +16,13 @@ const THRESHOLD = 70; // pull this far (pt) and let go to refresh
 // status bar, so the system spinner would sit hidden behind it. On iOS this shows a small
 // round badge just below the status bar instead, icons only: a ring fills around a down
 // arrow as you pull, turns blue with the arrow flipped up once letting go will refresh,
-// spins while it works, and shows a check before fading out. Android can't pull past the
+// spins while it works, then closes into a full ring: with "+N" inside when new transactions
+// came in, or expanding away empty when there was nothing new. Android can't pull past the
 // top, so it keeps the system spinner.
 //
 // Spread `scrollProps` on the ScrollView / FlatList, pass `refreshControl`, and render
 // `indicator` next to the list (inside a View that fills the screen).
-export function usePullToRefresh(refreshing: boolean, onRefresh: () => void): {
+export function usePullToRefresh(refreshing: boolean, onRefresh: () => void, added = 0): {
   scrollProps: {
     onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
     onScrollEndDrag?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
@@ -64,7 +65,7 @@ export function usePullToRefresh(refreshing: boolean, onRefresh: () => void): {
         setArmedOnce(false);
       },
     },
-    indicator: <PullIndicator pull={pull} armed={armed} refreshing={refreshing} />,
+    indicator: <PullIndicator pull={pull} armed={armed} refreshing={refreshing} added={added} />,
   };
 }
 
@@ -77,7 +78,9 @@ const CIRC = 2 * Math.PI * R;
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 function PullIndicator(
-  { pull, armed, refreshing }: { pull: Animated.Value; armed: boolean; refreshing: boolean },
+  { pull, armed, refreshing, added }: {
+    pull: Animated.Value; armed: boolean; refreshing: boolean; added: number;
+  },
 ) {
   const insets = useSafeAreaInsets();
   const solid = useReduceTransparency();
@@ -87,7 +90,8 @@ function PullIndicator(
   const pop = useRef(new Animated.Value(1)).current;
   const [phase, setPhase] = useState<Phase>('idle');
 
-  // Busy: hold the badge and spin the arc. Done: pop a check, then fade out.
+  // Busy: hold the badge and spin the arc. Done: the ring closes; "+N" pops in and holds a
+  // moment when something new arrived, otherwise the empty ring expands as it fades.
   useEffect(() => {
     if (refreshing) {
       setPhase('busy');
@@ -103,14 +107,26 @@ function PullIndicator(
     if (phase !== 'busy') return undefined;
     spin.stopAnimation();
     setPhase('done');
-    pop.setValue(0.6);
-    Animated.sequence([
-      Animated.spring(pop, { toValue: 1, speed: 20, bounciness: 12, useNativeDriver: true }),
-      Animated.delay(350),
-      Animated.timing(busy, {
-        toValue: 0, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true,
-      }),
-    ]).start(() => setPhase('idle'));
+    const fade = Animated.timing(busy, {
+      toValue: 0, duration: 240, easing: Easing.in(Easing.cubic), useNativeDriver: true,
+    });
+    if (added > 0) {
+      pop.setValue(0.7);
+      Animated.sequence([
+        Animated.spring(pop, { toValue: 1, speed: 18, bounciness: 14, useNativeDriver: true }),
+        Animated.delay(700),
+        fade,
+      ]).start(() => setPhase('idle'));
+    } else {
+      pop.setValue(1);
+      Animated.sequence([
+        Animated.delay(120),
+        Animated.parallel([
+          Animated.timing(pop, { toValue: 1.35, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+          fade,
+        ]),
+      ]).start(() => setPhase('idle'));
+    }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshing]);
@@ -128,20 +144,20 @@ function PullIndicator(
   // Ring fills with the pull; while busy it is a short arc that spins.
   const dashOffset = pulling
     ? pull.interpolate({ inputRange: [0, THRESHOLD], outputRange: [CIRC, 0], extrapolate: 'clamp' })
-    : CIRC * 0.72;
+    : phase === 'busy' ? CIRC * 0.72 : 0;
   const arrowTurn = pull.interpolate({
     inputRange: [THRESHOLD * 0.7, THRESHOLD], outputRange: ['0deg', '180deg'], extrapolate: 'clamp',
   });
   const spinTurn = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
-  const ringColor = phase === 'done' ? chart.pos : armed || phase === 'busy' ? chart.spend : chart.label;
+  const ringColor = armed || phase !== 'idle' ? chart.spend : chart.label;
   const label = phase === 'busy' ? 'Checking for new transactions'
-    : phase === 'done' ? 'Up to date' : armed ? 'Release to refresh' : 'Pull to refresh';
+    : phase === 'done' ? (added > 0 ? `${added} new` : 'Nothing new')
+      : armed ? 'Release to refresh' : 'Pull to refresh';
 
   const badge = (
     <View style={styles.badgeInner}>
-      {phase !== 'done' ? (
-        <Animated.View
+      <Animated.View
           style={[StyleSheet.absoluteFill, phase === 'busy' && { transform: [{ rotate: spinTurn }] }]}
         >
           <Svg width={SIZE} height={SIZE} style={{ transform: [{ rotate: '-90deg' }] }}>
@@ -152,16 +168,15 @@ function PullIndicator(
             />
           </Svg>
         </Animated.View>
-      ) : null}
       {phase === 'idle' ? (
         <Animated.View style={{ transform: [{ rotate: arrowTurn }] }}>
           <Ionicons name="arrow-down" size={16} color={(armed ? chart.spend : chart.label)} />
         </Animated.View>
       ) : null}
-      {phase === 'done' ? (
-        <View style={[styles.check, { backgroundColor: chart.pos }]}>
-          <Ionicons name="checkmark" size={18} color={C.onStatus as string} />
-        </View>
+      {phase === 'done' && added > 0 ? (
+        <Text style={[styles.count, { color: chart.spend }]} numberOfLines={1} adjustsFontSizeToFit>
+          {`+${added > 99 ? '99' : added}`}
+        </Text>
       ) : null}
     </View>
   );
@@ -188,5 +203,5 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: C.border,
   },
   badgeInner: { width: SIZE, height: SIZE, alignItems: 'center', justifyContent: 'center' },
-  check: { width: SIZE - 6, height: SIZE - 6, borderRadius: (SIZE - 6) / 2, alignItems: 'center', justifyContent: 'center' },
+  count: { fontSize: 13, fontWeight: '800', maxWidth: SIZE - 10, textAlign: 'center' },
 });
