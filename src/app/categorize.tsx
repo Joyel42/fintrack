@@ -391,18 +391,18 @@ export default function Categorize() {
             </>
           ) : (
             <>
+              {/* Name and Edit share one line; the hint sits below at full width, so the
+                  button lines up with the name instead of floating beside the hint. */}
               <View style={styles.row}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.labelValue}>{info.label ?? info.name}</Text>
-                  <Text style={styles.hint}>
-                    {info.label ? `Name you set. The message shows: ${info.name}` : 'No name set: the UPI ID or name from the message is shown.'}
-                  </Text>
-                </View>
+                <Text style={[styles.labelValue, { flex: 1 }]} numberOfLines={2}>{info.label ?? info.name}</Text>
                 <Button
                   title="Edit" variant="secondary" onPress={startEditLabel}
                   style={styles.smallBtn}
                 />
               </View>
+              <Text style={styles.hint}>
+                {info.label ? `Name you set. The message shows: ${info.name}` : 'No name set: the UPI ID or name from the message is shown.'}
+              </Text>
               {info.label ? (
                 <PressableScale onPress={removeLabel}>
                   <Text style={styles.remove}>Remove name</Text>
