@@ -218,7 +218,10 @@ export function CategoryEditSheet(
           ) : null}
 
           <Text style={styles.label}>ICON</Text>
-          <IconPicker value={icon} takenBy={takenBy} onChange={setIcon} />
+          <IconPicker
+            key={visible ? `open-${category?.id ?? 'new'}` : 'closed'}
+            value={icon} pinned={category?.icon ?? null} takenBy={takenBy} onChange={setIcon}
+          />
 
           <Text style={styles.label}>COLOUR</Text>
           <View style={styles.swatches}>

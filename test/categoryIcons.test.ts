@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  colorForIcon, DEFAULT_ICON_BY_NAME, ICON_CHOICES, isIconChoice, pickUnusedIcon,
+  colorForIcon, DEFAULT_ICON_BY_NAME, ICON_CHOICES, isIconChoice, orderIconChoices, pickUnusedIcon,
   setCategoryIconMap, storedIconFor,
 } from '../src/categoryIcons';
 
@@ -23,4 +23,12 @@ assert.equal(colorForIcon('nope'), '#868e96');
 setCategoryIconMap(new Map([['pets', 'paw']]));
 assert.equal(storedIconFor(' Pets '), 'paw');
 assert.equal(storedIconFor('Unknown'), undefined);
+// Picker order: current icon first, free icons next, used ones apart; nothing lost or doubled.
+const taken = new Map([['restaurant', 'Food'], ['car', 'Transport']]);
+const ord = orderIconChoices('cart', taken);
+assert.equal(ord.current?.icon, 'cart');
+assert.deepEqual(ord.used.map((c) => c.icon), ['restaurant', 'car']);
+assert.equal(ord.free[0].icon, 'bag-handle');
+assert.equal(1 + ord.free.length + ord.used.length, ICON_CHOICES.length);
+assert.equal(orderIconChoices(null, new Map()).current, null);
 console.log('ok: category icon tests passed');

@@ -98,3 +98,17 @@ export function setCategoryColorMap(map: Map<string, string>): void {
 export function storedColorFor(topName: string): string | undefined {
   return colorByName.get(topName.trim().toLowerCase());
 }
+
+// The picker's order: the current icon first, then the free ones (in ICON_CHOICES order),
+// with the icons other categories use kept apart so they can be folded away.
+export function orderIconChoices(
+  value: string | null, takenBy: ReadonlyMap<string, string>,
+): { current: IconChoice | null; free: IconChoice[]; used: IconChoice[] } {
+  const current = ICON_CHOICES.find((c) => c.icon === value) ?? null;
+  const rest = ICON_CHOICES.filter((c) => c.icon !== value);
+  return {
+    current,
+    free: rest.filter((c) => !takenBy.has(c.icon)),
+    used: rest.filter((c) => takenBy.has(c.icon)),
+  };
+}
