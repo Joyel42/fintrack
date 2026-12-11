@@ -787,6 +787,7 @@ export interface MerchantSummary {
   label: string | null;
   names: string | null; // all SMS names, comma separated
   alias_count: number;
+  ids: string | null; // every name / UPI ID as written in this person's messages, comma separated
 }
 
 export async function listMerchantSummaries(db: SQLiteDatabase): Promise<MerchantSummary[]> {
@@ -794,7 +795,10 @@ export async function listMerchantSummaries(db: SQLiteDatabase): Promise<Merchan
     `SELECT m.key, COALESCE(m.label, m.name) AS name, m.label,
             (SELECT GROUP_CONCAT(n.name, ', ') FROM merchants n
               WHERE n.key = m.key OR n.alias_of = m.key) AS names,
-            (SELECT COUNT(*) FROM merchants a WHERE a.alias_of = m.key) AS alias_count
+            (SELECT COUNT(*) FROM merchants a WHERE a.alias_of = m.key) AS alias_count,
+            (SELECT GROUP_CONCAT(DISTINCT t.counterparty) FROM transactions t
+              WHERE t.counterparty IS NOT NULL AND t.merchant_key IN
+                (SELECT n.key FROM merchants n WHERE n.key = m.key OR n.alias_of = m.key)) AS ids
      FROM merchants m
      WHERE m.alias_of IS NULL
        AND EXISTS (SELECT 1 FROM transactions t WHERE t.merchant_key = m.key)

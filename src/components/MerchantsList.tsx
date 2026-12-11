@@ -1,9 +1,11 @@
 import { useCallback, useState } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { ignoreClosed, listMerchantSummaries, MerchantSummary } from '../db/db';
-import { C, Text } from '../theme';
+import { matchedId, personMatches } from '../peopleSearch';
+import { C, Text, TextInput } from '../theme';
 import { animateLayout, FadeIn, ListRow, RADIUS } from '../ui';
 import { TileSwitch } from './TileSwitch';
 
@@ -16,6 +18,7 @@ export function MerchantsList() {
   const router = useRouter();
   const [rows, setRows] = useState<MerchantSummary[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
 
   useFocusEffect(
     useCallback(() => {
@@ -24,7 +27,8 @@ export function MerchantsList() {
   );
 
   const shown = rows.filter((r) =>
-    filter === 'all' ? true : filter === 'labelled' ? r.label !== null : r.label === null,
+    (filter === 'all' ? true : filter === 'labelled' ? r.label !== null : r.label === null)
+    && personMatches(r, query),
   );
 
   const named = rows.filter((r) => r.label !== null).length;
@@ -36,8 +40,27 @@ export function MerchantsList() {
       contentInsetAdjustmentBehavior="automatic"
       data={shown}
       keyExtractor={(r) => r.key}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       ListHeaderComponent={
         <View style={styles.filters}>
+          <View style={styles.search}>
+            <Ionicons name="search" size={18} color={C.muted as string} />
+            <TextInput
+              style={styles.searchInput} value={query} onChangeText={setQuery}
+              placeholder="Search name or UPI ID" autoCapitalize="none" autoCorrect={false}
+              returnKeyType="search" clearButtonMode="never"
+              accessibilityLabel="Search people by name or UPI ID"
+            />
+            {query ? (
+              <Pressable
+                onPress={() => setQuery('')} hitSlop={10}
+                accessibilityRole="button" accessibilityLabel="Clear search"
+              >
+                <Ionicons name="close-circle" size={18} color={C.muted as string} />
+              </Pressable>
+            ) : null}
+          </View>
           <TileSwitch
             options={[
               { key: 'all', label: 'All', value: String(rows.length), icon: 'people' },
@@ -52,9 +75,12 @@ export function MerchantsList() {
           />
         </View>
       }
-      ListEmptyComponent={<Text style={styles.empty}>No people here.</Text>}
+      ListEmptyComponent={
+        <Text style={styles.empty}>{query.trim() ? `No one matches "${query.trim()}".` : 'No people here.'}</Text>
+      }
       renderItem={({ item, index }) => {
         const showNames = item.label !== null || item.alias_count > 0;
+        const hit = matchedId(item, query);
         const first = index === 0;
         const last = index === shown.length - 1;
         // Each row is a slice of one rounded card: only the ends have rounded corners.
@@ -66,7 +92,7 @@ export function MerchantsList() {
           <FadeIn index={index} style={[styles.slice, edges]}>
             <ListRow
               title={item.name} last={last}
-              subtitle={showNames ? `UPI IDs & names: ${item.names}` : undefined}
+              subtitle={hit ? `Matches ${hit}` : showNames ? `UPI IDs & names: ${item.names}` : undefined}
               onPress={() =>
                 router.push({
                   pathname: '/categorize',
@@ -84,7 +110,12 @@ export function MerchantsList() {
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 16 },
   content: { paddingBottom: 32 },
-  filters: { marginBottom: 16 },
+  filters: { marginBottom: 16, gap: 12 },
+  search: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.fill,
+    borderRadius: RADIUS.md, paddingHorizontal: 12,
+  },
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 16 },
   slice: { backgroundColor: C.card, overflow: 'hidden' },
   empty: { textAlign: 'center', color: C.muted, marginTop: 40 },
 });
