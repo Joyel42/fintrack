@@ -6,8 +6,8 @@ import { C, Text } from '../theme';
 import { SPACE } from '../ui';
 import { Brand } from './Brand';
 
-// The top of every tab: the logo (back to Home), optional buttons on the right, an optional
-// small line above the title, and the large title. `band` adds the soft tinted background
+// The top of every tab, on one line: the logo (back to Home), the title beside it (with an
+// optional small line above it), and optional buttons on the right. `band` adds the soft tinted background
 // used on Home. It is full width, so put it first inside a scroll view whose content has
 // SPACE.lg side padding (it cancels that padding itself).
 export function ScreenHeader(
@@ -32,11 +32,17 @@ export function ScreenHeader(
         >
           <Brand size={30} compact />
         </Pressable>
-        <View style={{ flex: 1 }} />
+        <View style={styles.titleCol}>
+          {eyebrow ? <Text style={styles.eyebrow} numberOfLines={1}>{eyebrow}</Text> : null}
+          <Text
+            style={styles.title} accessibilityRole="header" numberOfLines={1}
+            adjustsFontSizeToFit minimumFontScale={0.75}
+          >
+            {title}
+          </Text>
+        </View>
         {right}
       </View>
-      {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
-      <Text style={styles.title} accessibilityRole="header">{title}</Text>
       {children}
     </View>
   );
@@ -67,8 +73,9 @@ const styles = StyleSheet.create({
   circle: { position: 'absolute', borderRadius: 999, backgroundColor: C.bandCircle },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   logo: { minHeight: 44, justifyContent: 'center' },
-  eyebrow: { fontSize: 13, color: C.muted, marginTop: SPACE.sm },
-  title: { fontSize: 34, fontWeight: '700', color: C.text, marginTop: 2 },
+  titleCol: { flex: 1, marginLeft: SPACE.md, marginRight: SPACE.sm, justifyContent: 'center' },
+  eyebrow: { fontSize: 12, color: C.muted },
+  title: { fontSize: 28, fontWeight: '700', color: C.text },
   button: {
     width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
     backgroundColor: C.fill,
