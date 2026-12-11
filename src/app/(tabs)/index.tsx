@@ -1,6 +1,6 @@
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ColorValue, NativeScrollEvent, NativeSyntheticEvent, Pressable, RefreshControl, ScrollView,
+  ColorValue, NativeScrollEvent, NativeSyntheticEvent, Pressable, ScrollView,
   StyleSheet, useWindowDimensions, View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -538,7 +538,7 @@ export default function Home() {
       <ScrollView
         style={styles.container} contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="never"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={onRefresh} />}
       >
         {header}
         {loaded && txns.length === 0 ? (

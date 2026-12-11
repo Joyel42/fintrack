@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import type { SQLiteDatabase } from 'expo-sqlite';
@@ -97,7 +98,10 @@ export async function refreshNow(db: SQLiteDatabase): Promise<RefreshResult> {
   }
 }
 
-// For a list or scroll view: <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+const MIN_SPIN_MS = 700;
+
+// For a list or scroll view: <PullRefresh refreshing={refreshing} onRefresh={onRefresh} />.
+// A light tap when the pull starts a check, a success buzz when it brings in something new.
 // `onResult` (optional) hears the outcome, e.g. to show the Home toast; the sync line on
 // Home calls the same onRefresh, so both share one code path.
 export function usePullRefresh(
@@ -107,8 +111,14 @@ export function usePullRefresh(
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    refreshNow(db)
-      .then((r) => onResult?.(r))
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    // Spin for at least MIN_SPIN_MS so a quick check doesn't flash the spinner.
+    const minSpin = new Promise((resolve) => setTimeout(resolve, MIN_SPIN_MS));
+    Promise.all([refreshNow(db), minSpin])
+      .then(([r]) => {
+        if (r.added > 0) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        onResult?.(r);
+      })
       .finally(() => setRefreshing(false));
   }, [db, onResult]);
   return { refreshing, onRefresh };

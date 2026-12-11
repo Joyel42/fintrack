@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useDataVersion } from '../../dataVersion';
 import { usePullRefresh } from '../../sync';
+import { PullRefresh } from '../../components/PullRefresh';
 import { HeaderButton, ScreenHeader } from '../../components/ScreenHeader';
 import { TAB_SPACE } from '../../components/TabBar';
 import { loanTag } from '../../loanStats';
@@ -148,7 +149,7 @@ export default function Transactions() {
     <View style={styles.container}>
       <FlatList
         data={groups}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={onRefresh} />}
         contentInsetAdjustmentBehavior="never"
         keyboardShouldPersistTaps="handled"
         keyExtractor={(g: DayGroup) => g.key}
