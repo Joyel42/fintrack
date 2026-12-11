@@ -43,10 +43,15 @@ const mo = flowGroups([
   txn({ amount: 999, is_transfer: 1, occurred_at: '2026-12-02T10:00:00' }),
   txn({ amount: 888, loan_id: 3, occurred_at: '2026-12-02T10:00:00' }),
 ], mr, 'month', today, 10);
-assert.deepEqual(mo.map((g) => g.label), ['1–7', '8–14', '15–21', '22–28', '29–31']);
+// This month stops at today, so the last week is cut short and later weeks are left out.
+assert.deepEqual(mo.map((g) => g.label), ['1–7', '8–10']);
 assert.equal(mo[0].spent, 30);
-assert.equal(mo[4].spent, 5);
-assert.deepEqual(mo.map((g) => g.future), [false, false, true, true, true]);
+assert.deepEqual(mo.map((g) => g.future), [false, false]);
+// A whole month (last month) still shows every week.
+const whole = flowGroups([txn({ amount: 5, occurred_at: '2026-11-29T10:00:00' })],
+  rangeFor('lastMonth', today), 'lastMonth', today, 10);
+assert.deepEqual(whole.map((g) => g.label), ['1–7', '8–14', '15–21', '22–28', '29–30']);
+assert.equal(whole[4].spent, 5);
 
 // All: one bar per month.
 const al = flowGroups([txn({ amount: 1, occurred_at: '2026-10-15T10:00:00' })],

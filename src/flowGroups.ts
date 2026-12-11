@@ -77,15 +77,19 @@ function slotsFor(mode: FlowMode, preset: Preset, range: DateRange): Slot[] {
       });
     }
   } else if (mode === 'week' && preset !== 'custom') {
-    // Calendar weeks of each month in the range: 1–7, 8–14, 15–21, 22–28, 29–end.
+    // Calendar weeks of each month in the range: 1–7, 8–14, 15–21, 22–28, 29–end,
+    // with the last one cut at the range's end ("8–11" when today is the 11th).
     let [y, m] = parts(range.from);
     const [ey, em] = parts(range.to);
     while (y < ey || (y === ey && m <= em)) {
       const last = new Date(y, m, 0).getDate();
       for (let start = 1; start <= last; start += 7) {
-        const end = start === 29 ? last : start + 6;
         const mm = m < 10 ? `0${m}` : `${m}`;
         const dd = start < 10 ? `0${start}` : `${start}`;
+        if (`${y}-${mm}-${dd}` > range.to) break; // "This month" stops at today
+        const fullEnd = start === 29 ? last : start + 6;
+        const [ty, tm, td] = parts(range.to);
+        const end = ty === y && tm === m && td < fullEnd ? td : fullEnd;
         const label = start === end ? `${start}` : `${start}–${end}`;
         slots.push({
           key: `${y}-${mm}-w${Math.floor((start - 1) / 7)}`, label,

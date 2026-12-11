@@ -47,7 +47,7 @@ export function rangeFor(preset: Preset, today: string, earliest?: string): Date
     case '7d':
       return { from: addDays(today, -6), to: today };
     case 'month':
-      return { from: toDateStr(new Date(y, m, 1, 12)), to: toDateStr(new Date(y, m + 1, 0, 12)) };
+      return { from: toDateStr(new Date(y, m, 1, 12)), to: today }; // so far: 1st to today
     case 'lastMonth':
       return { from: toDateStr(new Date(y, m - 1, 1, 12)), to: toDateStr(new Date(y, m, 0, 12)) };
     case 'all':
@@ -230,7 +230,9 @@ export function comparison(
   const days = daysBetween(current.from, current.to);
   const f = parse(range.from);
   const lastDay = new Date(f.getFullYear(), f.getMonth() + 1, 0, 12);
-  const isMonth = f.getDate() === 1 && toDateStr(lastDay) === range.to;
+  // A whole month, or this month so far (1st to today).
+  const sameMonth = range.to.slice(0, 7) === range.from.slice(0, 7);
+  const isMonth = f.getDate() === 1 && (toDateStr(lastDay) === range.to || (sameMonth && range.to === today));
   if (isMonth) {
     const start = new Date(f.getFullYear(), f.getMonth() - 1, 1, 12);
     const end = new Date(f.getFullYear(), f.getMonth(), 0, 12);

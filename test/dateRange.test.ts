@@ -6,7 +6,7 @@ const today = '2026-12-11';
 assert.deepEqual(rangeOptions(today).map((o) => o[1]), ['Today', 'Week', 'This month', 'Last month', 'All', 'Custom']);
 
 const m = boundsOf(rangeFor('month', today));
-assert.deepEqual(m, { from: '2026-12-01T00:00:00', to: '2026-12-31T23:59:00' });
+assert.deepEqual(m, { from: '2026-12-01T00:00:00', to: '2026-12-11T23:59:00' });
 assert.equal(presetOfBounds(m.from, m.to, today), 'month');
 const lm = boundsOf(rangeFor('lastMonth', today));
 assert.equal(presetOfBounds(lm.from, lm.to, today), 'lastMonth');

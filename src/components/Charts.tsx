@@ -273,7 +273,7 @@ export function FlowChart({ groups, perLabel }: { groups: FlowGroup[]; perLabel:
                               fill={net < 0 ? chart.neg : net > 0 ? chart.pos : chart.label}
                               opacity={dim ? 0.45 : 1}
                             >
-                              {net < 0 ? '-' : net > 0 ? '+' : ''}{compact(net)}
+                              {`${net < 0 ? '-' : net > 0 ? '+' : ''}${compact(net)}`}
                             </SvgText>
                           ) : null}
                         </>

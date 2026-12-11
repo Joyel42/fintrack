@@ -21,7 +21,7 @@ const cats: Category[] = [
 ];
 
 // Ranges
-assert.deepEqual(rangeFor('month', '2026-12-09'), { from: '2026-12-01', to: '2026-12-31' });
+assert.deepEqual(rangeFor('month', '2026-12-09'), { from: '2026-12-01', to: '2026-12-09' });
 assert.deepEqual(rangeFor('lastMonth', '2026-01-15'), { from: '2025-12-01', to: '2025-12-31' });
 assert.deepEqual(rangeFor('7d', '2026-12-09'), { from: '2026-12-03', to: '2026-12-09' });
 assert.equal(addDays('2026-12-31', 1), '2027-01-01');
@@ -60,7 +60,7 @@ assert.equal(unc[0].name, 'Uncategorized');
 
 // Buckets: daily for a month, monthly for a longer range.
 const daily = byBucket(inDec, dec, 'debit');
-assert.equal(daily.length, 31);
+assert.equal(daily.length, 9); // 1–9 Dec: this month so far
 assert.equal(daily[1].total, 150); // 2 Dec
 assert.equal(daily[4].total, 30); // 5 Dec
 const monthly = byBucket(data, { from: '2026-10-01', to: '2026-12-31' }, 'debit');
@@ -72,6 +72,9 @@ assert.equal(top[0].name, 'Shop');
 assert.equal(top[0].total, 180);
 
 // Comparison: a part-way month lines up with the same days of the previous month.
+// This month so far compares with the same days of last month.
+const soFar = comparison(rangeFor('month', '2026-12-10'), '2026-12-10')!;
+assert.deepEqual(soFar.previous, { from: '2026-11-01', to: '2026-11-10' });
 const cmp = comparison({ from: '2026-12-01', to: '2026-12-31' }, '2026-12-10')!;
 assert.deepEqual(cmp.current, { from: '2026-12-01', to: '2026-12-10' });
 assert.deepEqual(cmp.previous, { from: '2026-11-01', to: '2026-11-10' });
