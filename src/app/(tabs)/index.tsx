@@ -21,6 +21,7 @@ import {
 } from '../../analytics';
 import { accountLabel, formatWhen, inr } from '../../format';
 import { Ring } from '../../components/Ring';
+import { PullRefresh } from '../../components/PullRefresh';
 import { HeaderButton, ScreenHeader } from '../../components/ScreenHeader';
 import { SyncLine, SyncToast, ToastData, toastFor } from '../../components/SyncStatus';
 import { TAB_SPACE } from '../../components/TabBar';
@@ -553,7 +554,10 @@ export default function Home() {
           </HomeCard>
         ) : body}
       </ScrollView>
-      <SyncToast toast={toast} onView={() => { setToast(null); router.navigate('/transactions'); }} />
+      <SyncToast
+        toast={toast} onDismiss={() => setToast(null)}
+        onView={() => { setToast(null); router.navigate('/transactions'); }}
+      />
     </View>
   );
 }

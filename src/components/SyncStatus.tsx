@@ -89,7 +89,7 @@ const SLIDE = 120;
 
 // Slides down from the top (fades with Reduce Motion), blurred unless Reduce Transparency is on.
 export function SyncToast(
-  { toast, onView }: { toast: ToastData | null; onView: () => void },
+  { toast, onView, onDismiss }: { toast: ToastData | null; onView: () => void; onDismiss: () => void },
 ) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
@@ -130,13 +130,19 @@ export function SyncToast(
       pointerEvents="box-none" accessibilityLiveRegion="polite"
       style={[styles.toastWrap, { top: insets.top + 6, opacity: v, transform: [{ translateY }] }]}
     >
-      {solid ? (
-        <View style={[styles.toast, { backgroundColor: C.card, borderColor: C.border }]}>{body}</View>
-      ) : (
-        <BlurView intensity={70} tint="systemMaterial" style={[styles.toast, { borderColor: C.border }]}>
-          {body}
-        </BlurView>
-      )}
+      {/* Tap anywhere on the toast to close it; "View" still opens Transactions. */}
+      <Pressable
+        onPress={onDismiss} accessibilityRole="button"
+        accessibilityLabel={`${shown.title}. ${shown.subtitle}`} accessibilityHint="Closes this message"
+      >
+        {solid ? (
+          <View style={[styles.toast, { backgroundColor: C.card, borderColor: C.border }]}>{body}</View>
+        ) : (
+          <BlurView intensity={70} tint="systemMaterial" style={[styles.toast, { borderColor: C.border }]}>
+            {body}
+          </BlurView>
+        )}
+      </Pressable>
     </Animated.View>
   );
 }
