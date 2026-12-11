@@ -121,7 +121,10 @@ export function usePullRefresh(
     Promise.all([refreshNow(db), minSpin])
       .then(([r]) => {
         setAdded(r.added);
-        if (r.added > 0) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        // Screens with their own result handling (Home) give their own feedback.
+        if (r.added > 0 && !onResult) {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }
         onResult?.(r);
       })
       .finally(() => {

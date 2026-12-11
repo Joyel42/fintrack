@@ -1,4 +1,4 @@
-import { Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ColorValue, NativeScrollEvent, NativeSyntheticEvent, Pressable, ScrollView,
   StyleSheet, useWindowDimensions, View,
@@ -21,7 +21,7 @@ import {
 } from '../../analytics';
 import { accountLabel, formatWhen, inr } from '../../format';
 import { Ring } from '../../components/Ring';
-import { usePullToRefresh } from '../../components/PullRefresh';
+import { pullFinishMs, usePullToRefresh } from '../../components/PullRefresh';
 import { HeaderButton, ScreenHeader } from '../../components/ScreenHeader';
 import { SyncLine, SyncToast, ToastData, toastFor } from '../../components/SyncStatus';
 import { TAB_SPACE } from '../../components/TabBar';
@@ -203,8 +203,15 @@ export default function Home() {
   const lastNew = useLastNew();
 
   // Pull-to-refresh and the sync line share this: check the inbox, then tell the user.
+  // The toast waits for the logo's finishing animation, so the two don't land on top of
+  // each other at the top of the screen.
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+  }, []);
   const onResult = useCallback((r: RefreshResult) => {
-    setToast(toastFor(r));
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(toastFor(r)), pullFinishMs(r.added));
     if (r.skipped) return; // nothing was checked, so no success buzz
     Haptics.notificationAsync(
       r.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error,

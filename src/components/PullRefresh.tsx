@@ -69,6 +69,12 @@ export function usePullToRefresh(refreshing: boolean, onRefresh: () => void, add
 
 type Phase = 'idle' | 'busy' | 'done';
 
+// How long the finishing animation runs after a refresh ends, so a screen can show its own
+// message (Home's toast) once the logo has finished instead of on top of it.
+export function pullFinishMs(added: number): number {
+  return added > 0 ? 1800 : 850;
+}
+
 const LOGO = 38;
 const GLOW = 76;
 const SPARKS = 8;
