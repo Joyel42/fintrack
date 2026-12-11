@@ -46,7 +46,10 @@ export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
             };
             return (
               <Pressable
-                key={route.key} onPress={press} style={styles.item}
+                key={route.key} onPress={press}
+                // The selected tab gets a little more room so a long label ("Transactions")
+                // stays inside its pill, even when the "+" button narrows the bar.
+                style={[styles.item, focused && styles.itemFocused]}
                 accessibilityRole="tab" accessibilityState={{ selected: focused }}
                 accessibilityLabel={item.label}
               >
@@ -86,7 +89,8 @@ const styles = StyleSheet.create({
   },
   items: { flex: 1, flexDirection: 'row', alignItems: 'stretch', padding: 6, gap: 2 },
   item: { flex: 1 },
-  pill: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: (BAR_HEIGHT - 12) / 2, gap: 2, paddingHorizontal: 2 },
+  itemFocused: { flex: 1.4 },
+  pill: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: (BAR_HEIGHT - 12) / 2, gap: 2, paddingHorizontal: 8 },
   label: { fontSize: 10, fontWeight: '600' },
   add: {
     width: BAR_HEIGHT, height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, backgroundColor: C.btn,
