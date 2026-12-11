@@ -98,7 +98,7 @@ export default function Plan() {
   return (
     <ScrollView
       style={styles.container} contentContainerStyle={styles.content}
-      contentInsetAdjustmentBehavior="automatic"
+      contentInsetAdjustmentBehavior="never"
     >
       <ScreenHeader title="Plan" />
       <View style={styles.grid}>
