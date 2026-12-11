@@ -6,9 +6,9 @@ import { C, Text } from '../theme';
 import { SPACE } from '../ui';
 import { Brand } from './Brand';
 
-// The top of every tab, on one line: the logo (back to Home), the title beside it (with an
-// optional small line above it), and optional buttons on the right. `band` adds the soft tinted background
-// used on Home. It is full width, so put it first inside a scroll view whose content has
+// The top of every tab, on one line: the logo (back to Home), the title beside it, and
+// optional buttons on the right. `band` (Home) adds the soft tinted background and keeps the
+// larger stacked layout instead: logo row on top, then the small line and a large title. It is full width, so put it first inside a scroll view whose content has
 // SPACE.lg side padding (it cancels that padding itself).
 export function ScreenHeader(
   { title, eyebrow, right, band, children }: {
@@ -32,17 +32,27 @@ export function ScreenHeader(
         >
           <Brand size={30} compact />
         </Pressable>
-        <View style={styles.titleCol}>
-          {eyebrow ? <Text style={styles.eyebrow} numberOfLines={1}>{eyebrow}</Text> : null}
-          <Text
-            style={styles.title} accessibilityRole="header" numberOfLines={1}
-            adjustsFontSizeToFit minimumFontScale={0.75}
-          >
-            {title}
-          </Text>
-        </View>
+        {band ? (
+          <View style={{ flex: 1 }} />
+        ) : (
+          <View style={styles.titleCol}>
+            {eyebrow ? <Text style={styles.eyebrow} numberOfLines={1}>{eyebrow}</Text> : null}
+            <Text
+              style={styles.title} accessibilityRole="header" numberOfLines={1}
+              adjustsFontSizeToFit minimumFontScale={0.75}
+            >
+              {title}
+            </Text>
+          </View>
+        )}
         {right}
       </View>
+      {band ? (
+        <>
+          {eyebrow ? <Text style={[styles.eyebrow, styles.eyebrowStacked]}>{eyebrow}</Text> : null}
+          <Text style={styles.titleLarge} accessibilityRole="header">{title}</Text>
+        </>
+      ) : null}
       {children}
     </View>
   );
@@ -76,6 +86,8 @@ const styles = StyleSheet.create({
   titleCol: { flex: 1, marginLeft: SPACE.md, marginRight: SPACE.sm, justifyContent: 'center' },
   eyebrow: { fontSize: 12, color: C.muted },
   title: { fontSize: 28, fontWeight: '700', color: C.text },
+  eyebrowStacked: { fontSize: 13, marginTop: SPACE.sm },
+  titleLarge: { fontSize: 34, fontWeight: '700', color: C.text, marginTop: 2 },
   button: {
     width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
     backgroundColor: C.fill,
