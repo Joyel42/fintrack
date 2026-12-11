@@ -41,27 +41,13 @@ export interface RefreshResult {
 
 const NONE = { added: 0, debits: 0, credits: 0, debitTotal: 0, creditTotal: 0 };
 
-// When the inbox was last checked successfully, and when a check last brought something new
-// (this app session only). Pass how many new transactions the check found.
+// When the inbox was last checked successfully (this app session only). Settings shows it.
 let lastSyncedAt: number | null = null;
-let lastNewAt: number | null = null;
 
-export function markSynced(added = 0): void {
+// `added` (how many new transactions the check found) is accepted for callers' convenience.
+export function markSynced(_added = 0): void {
   lastSyncedAt = Date.now();
-  if (added > 0) lastNewAt = lastSyncedAt;
   listeners.forEach((l) => l());
-}
-
-export function useLastNew(): number | null {
-  return useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => {
-        listeners.delete(cb);
-      };
-    },
-    () => lastNewAt,
-  );
 }
 
 export function useLastSynced(): number | null {

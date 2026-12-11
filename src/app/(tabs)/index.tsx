@@ -1,4 +1,4 @@
-import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ColorValue, NativeScrollEvent, NativeSyntheticEvent, Pressable, ScrollView,
   StyleSheet, useWindowDimensions, View,
@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useDataVersion } from '../../dataVersion';
-import { RefreshResult, useLastNew, useLastSynced, usePullRefresh } from '../../sync';
+import { RefreshResult, usePullRefresh } from '../../sync';
 import { daysUntil, loanStats, loanTag } from '../../loanStats';
 import {
   CardRow, Category, getLayout, getOverallBudget, ignoreClosed, listCards, listCategories,
@@ -21,9 +21,9 @@ import {
 } from '../../analytics';
 import { accountLabel, formatWhen, inr } from '../../format';
 import { Ring } from '../../components/Ring';
-import { pullFinishMs, usePullToRefresh } from '../../components/PullRefresh';
+import { usePullToRefresh } from '../../components/PullRefresh';
+import { SyncButton } from '../../components/SyncButton';
 import { HeaderButton, ScreenHeader } from '../../components/ScreenHeader';
-import { SyncLine, SyncToast, ToastData, toastFor } from '../../components/SyncStatus';
 import { TAB_SPACE } from '../../components/TabBar';
 import { C, Text } from '../../theme';
 import {
@@ -197,22 +197,12 @@ export default function Home() {
   const [overall, setOverall] = useState<number | null>(null);
   const [loans, setLoans] = useState<Loan[]>([]);
   const [cards, setCards] = useState<CardRow[]>([]);
-  const [toast, setToast] = useState<ToastData | null>(null);
   const [layout, setLayoutItems] = useState(() => resolveLayout(PAGE_ITEMS.home, null));
-  const lastSynced = useLastSynced();
-  const lastNew = useLastNew();
 
-  // Pull-to-refresh and the sync line share this: check the inbox, then tell the user.
-  // The toast waits for the logo's finishing animation, so the two don't land on top of
-  // each other at the top of the screen.
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-  }, []);
+  // Pull-to-refresh: the logo animation shows the result (+N or a nod); a buzz confirms it,
+  // and an error buzz is the only sign a check failed.
   const onResult = useCallback((r: RefreshResult) => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(toastFor(r)), pullFinishMs(r.added));
-    if (r.skipped) return; // nothing was checked, so no success buzz
+    if (r.skipped) return; // nothing was checked, so no buzz
     Haptics.notificationAsync(
       r.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error,
     ).catch(() => {});
@@ -220,11 +210,6 @@ export default function Home() {
   const { refreshing, onRefresh, round, added } = usePullRefresh(onResult);
   const pull = usePullToRefresh(refreshing, onRefresh, added);
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const id = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(id);
-  }, [toast]);
 
   useFocusEffect(
     useCallback(() => {
@@ -311,7 +296,7 @@ export default function Home() {
         </HeaderButton>
       )}
     >
-      <SyncLine lastSynced={lastSynced} lastNew={lastNew} checking={refreshing} onPress={onRefresh} />
+      <SyncButton syncing={refreshing} onPress={onRefresh} />
     </ScreenHeader>
   );
 
@@ -567,10 +552,6 @@ export default function Home() {
         </View>
       </ScrollView>
       {pull.indicator}
-      <SyncToast
-        toast={toast} onDismiss={() => setToast(null)}
-        onView={() => { setToast(null); router.navigate('/transactions'); }}
-      />
     </View>
   );
 }
