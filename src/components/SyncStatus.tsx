@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Animated, Easing, Pressable, StyleSheet, View,
+  AccessibilityInfo, ActivityIndicator, Animated, Easing, PanResponder, Pressable, StyleSheet, View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
@@ -96,9 +96,33 @@ export function SyncToast(
   const solid = useReduceTransparency();
   const v = useRef(new Animated.Value(0)).current;
   const [shown, setShown] = useState<ToastData | null>(null);
+  // Swipe up to dismiss: the toast follows the finger upward (resists going down) and closes
+  // past 24 pt or on a quick flick; otherwise it springs back. Taps still reach the Pressable.
+  const drag = useRef(new Animated.Value(0)).current;
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
+  const pan = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+    onPanResponderMove: (_, g) => drag.setValue(g.dy < 0 ? g.dy : g.dy / 4),
+    onPanResponderRelease: (_, g) => {
+      if (g.dy < -24 || g.vy < -0.5) {
+        Animated.timing(drag, {
+          toValue: -SLIDE * 2, duration: 160, easing: Easing.in(Easing.cubic), useNativeDriver: true,
+        }).start(() => dismissRef.current());
+      } else {
+        Animated.spring(drag, { toValue: 0, speed: 20, bounciness: 6, useNativeDriver: true }).start();
+      }
+    },
+    onPanResponderTerminate: () => {
+      Animated.spring(drag, { toValue: 0, useNativeDriver: true }).start();
+    },
+  })).current;
 
   useEffect(() => {
-    if (toast) setShown(toast);
+    if (toast) {
+      setShown(toast);
+      drag.setValue(0);
+    }
     Animated.timing(v, {
       toValue: toast ? 1 : 0, duration: reduceMotion ? 150 : 280,
       easing: Easing.out(Easing.cubic), useNativeDriver: true,
@@ -128,12 +152,13 @@ export function SyncToast(
   return (
     <Animated.View
       pointerEvents="box-none" accessibilityLiveRegion="polite"
-      style={[styles.toastWrap, { top: insets.top + 6, opacity: v, transform: [{ translateY }] }]}
+      {...pan.panHandlers}
+      style={[styles.toastWrap, { top: insets.top + 6, opacity: v, transform: [{ translateY }, { translateY: drag }] }]}
     >
       {/* Tap anywhere on the toast to close it; "View" still opens Transactions. */}
       <Pressable
         onPress={onDismiss} accessibilityRole="button"
-        accessibilityLabel={`${shown.title}. ${shown.subtitle}`} accessibilityHint="Closes this message"
+        accessibilityLabel={`${shown.title}. ${shown.subtitle}`} accessibilityHint="Tap or swipe up to close"
       >
         {solid ? (
           <View style={[styles.toast, { backgroundColor: C.card, borderColor: C.border }]}>{body}</View>
