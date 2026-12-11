@@ -35,7 +35,13 @@ function restoreBreaks(text: string): string {
     .replace(/(\d)(From|To)\b/g, '$1 $2')
     .replace(/([A-Za-z.)])(On )(?=\d{1,2}[/-])/g, '$1 $2')
     .replace(/(\S)(Ref(?: ID| No\.?)?:? ?\d)/g, '$1 $2')
-    .replace(/(\d)(Not You\??)/gi, '$1 $2');
+    .replace(/(\d)(Not You\??)/gi, '$1 $2')
+    // Emails turned into text run their table cells together
+    // ("Transaction date11-Dec-26FromMr ALRRN123").
+    .replace(/(Transaction date)(?=\d)/gi, '$1 ')
+    .replace(/(\d)(From)(?=[A-Z])/g, '$1 $2 ')
+    .replace(/(\S)(RRN)(?=\s*:?\s*\d)/g, '$1 $2')
+    .replace(/(RRN)(?=\d)/g, '$1 ');
 }
 
 function clean(text: string): string {
@@ -74,13 +80,14 @@ function last4Of(text: string): string | undefined {
 }
 
 function refOf(text: string): string | undefined {
-  const m = text.match(/(?:Ref(?:\s*(?:ID|No\.?))?|UPI)\s*:?\s*(\d{9,})/i);
+  const m = text.match(/(?:Ref(?:\s*(?:ID|No\.?))?|UPI|RRN)\s*:?\s*(\d{9,})/i);
   return m ? m[1] : undefined;
 }
 
 function bankOf(text: string): ParsedSms['bank'] {
   // Slice names itself as "in slice A/c" and signs off with "- slice".
-  if (/\bslice a\/c|[-–] ?slice\s*$/i.test(text)) return 'SLICE';
+  // Its emails say "your slice bank account".
+  if (/\bslice a\/c|\bslice bank account|[-–] ?slice\s*$/i.test(text)) return 'SLICE';
   // Prefer the bank named next to the account / card, or the signature, so a
   // payee like "HDFC Ergo" in an Axis SMS isn't mistaken for the sender.
   const own =
@@ -126,6 +133,22 @@ function parseBody(raw: string): ParsedSms | null {
     return {
       ...base, accountKind: 'card', type: 'credit', occurredAt: date,
       channel: 'transfer', isTransfer: true,
+    };
+  }
+
+  // Slice email credit (from the email body, via a Mail automation):
+  // "You have received ₹1 via UPI in your slice bank account xx3762. Avl. Bal. ₹1,067.52
+  //  Transaction date 11-Dec-26 From NAME RRN 123..."
+  const mailIn = t.match(
+    /you have received .*? via (\w+) in your slice bank account.*?transaction date:? (\S+)(?: from:? (.+?))?(?: RRN\b| Best,|$)/i,
+  );
+  if (mailIn) {
+    const date = parseDate(mailIn[2]);
+    if (!date) return null;
+    return {
+      ...base, accountKind: 'bank', type: 'credit', occurredAt: date,
+      counterparty: mailIn[3]?.trim() || undefined,
+      channel: mailIn[1].toLowerCase() === 'upi' ? 'upi' : 'other',
     };
   }
 

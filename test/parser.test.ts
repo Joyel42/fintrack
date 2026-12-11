@@ -50,6 +50,18 @@ const cases: Array<[string, Record<string, unknown>]> = [
     { bank: 'SLICE', type: 'debit', amount: 1093, occurredAt: '2026-12-08T00:00:00',
       last4: '1234', counterparty: 'JOHN DOE', channel: 'upi', ref: '444455556666' },
   ],
+  // Slice email (synthetic values), as a Mail automation hands it over: with line breaks...
+  [
+    'Received ₹25 in your slice account\nHi there,\nYou have received ₹25 via UPI in your slice bank account xx1234. Avl. Bal. ₹1,500.50\nTransaction date\n09-Dec-26\nFrom\nMs Asha K\nRRN\n111122223333\nBest,\nTeam slice',
+    { bank: 'SLICE', type: 'credit', amount: 25, occurredAt: '2026-12-09T00:00:00',
+      last4: '1234', counterparty: 'Ms Asha K', channel: 'upi', ref: '111122223333' },
+  ],
+  // ...and with the table cells run together.
+  [
+    'You have received ₹1,250.75 via UPI in your slice bank account xx1234. Avl. Bal. ₹9,999.00Transaction date10-Dec-26FromMr Ravi PRRN444455556666Best,Team slice',
+    { bank: 'SLICE', type: 'credit', amount: 1250.75, occurredAt: '2026-12-10T00:00:00',
+      last4: '1234', counterparty: 'Mr Ravi P', channel: 'upi', ref: '444455556666' },
+  ],
 ];
 
 cases.forEach(([sms, expected], i) => {
