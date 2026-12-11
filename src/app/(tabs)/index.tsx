@@ -540,6 +540,7 @@ export default function Home() {
       <ScrollView
         style={styles.container} contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="never"
+        showsVerticalScrollIndicator={false}
         {...pull.scrollProps} refreshControl={pull.refreshControl}
       >
         {header}

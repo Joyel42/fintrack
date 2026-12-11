@@ -379,6 +379,7 @@ export default function Insights() {
     <ScrollView
       style={styles.container} contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="never"
+      showsVerticalScrollIndicator={false}
     >
       <ScreenHeader title="Insights" />
       <DateRangeControl

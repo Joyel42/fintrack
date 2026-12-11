@@ -152,6 +152,7 @@ export default function Transactions() {
         data={groups}
         {...pull.scrollProps} refreshControl={pull.refreshControl}
         contentInsetAdjustmentBehavior="never"
+        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         // Keys change after each refresh, so the day cards play their entrance again.
         keyExtractor={(g: DayGroup) => `${g.key}-${round}`}
