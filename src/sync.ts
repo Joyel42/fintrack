@@ -106,9 +106,12 @@ const MIN_SPIN_MS = 700;
 // Home calls the same onRefresh, so both share one code path.
 export function usePullRefresh(
   onResult?: (r: RefreshResult) => void,
-): { refreshing: boolean; onRefresh: () => void } {
+): { refreshing: boolean; onRefresh: () => void; round: number } {
   const db = useSQLiteContext();
   const [refreshing, setRefreshing] = useState(false);
+  // Counts finished refreshes. Screens key their content on it so the cards play their
+  // entrance animation again, the way they do when the page first opens.
+  const [round, setRound] = useState(0);
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -119,7 +122,10 @@ export function usePullRefresh(
         if (r.added > 0) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         onResult?.(r);
       })
-      .finally(() => setRefreshing(false));
+      .finally(() => {
+        setRefreshing(false);
+        setRound((n) => n + 1);
+      });
   }, [db, onResult]);
-  return { refreshing, onRefresh };
+  return { refreshing, onRefresh, round };
 }

@@ -5,7 +5,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useDataVersion } from '../../dataVersion';
 import { usePullRefresh } from '../../sync';
-import { PullRefresh } from '../../components/PullRefresh';
+import { usePullToRefresh } from '../../components/PullRefresh';
 import { HeaderButton, ScreenHeader } from '../../components/ScreenHeader';
 import { TAB_SPACE } from '../../components/TabBar';
 import { loanTag } from '../../loanStats';
@@ -72,7 +72,8 @@ const TXN_LIMIT = 5000;
 
 export default function Transactions() {
   const db = useSQLiteContext();
-  const { refreshing, onRefresh } = usePullRefresh();
+  const { refreshing, onRefresh, round } = usePullRefresh();
+  const pull = usePullToRefresh(refreshing, onRefresh);
   const router = useRouter();
   const [txns, setTxns] = useState<Txn[]>([]);
   const [filter, setFilter] = useState<TypeFilterValue>('all');
@@ -149,10 +150,11 @@ export default function Transactions() {
     <View style={styles.container}>
       <FlatList
         data={groups}
-        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={onRefresh} />}
+        {...pull.scrollProps} refreshControl={pull.refreshControl}
         contentInsetAdjustmentBehavior="never"
         keyboardShouldPersistTaps="handled"
-        keyExtractor={(g: DayGroup) => g.key}
+        // Keys change after each refresh, so the day cards play their entrance again.
+        keyExtractor={(g: DayGroup) => `${g.key}-${round}`}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View>
@@ -233,6 +235,7 @@ export default function Transactions() {
           </FadeIn>
         )}
       />
+      {pull.indicator}
       <FilterSheet
         visible={sheetOpen}
         cats={cats}

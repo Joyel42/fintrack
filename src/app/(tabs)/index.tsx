@@ -21,7 +21,7 @@ import {
 } from '../../analytics';
 import { accountLabel, formatWhen, inr } from '../../format';
 import { Ring } from '../../components/Ring';
-import { PullRefresh } from '../../components/PullRefresh';
+import { usePullToRefresh } from '../../components/PullRefresh';
 import { HeaderButton, ScreenHeader } from '../../components/ScreenHeader';
 import { SyncLine, SyncToast, ToastData, toastFor } from '../../components/SyncStatus';
 import { TAB_SPACE } from '../../components/TabBar';
@@ -210,7 +210,8 @@ export default function Home() {
       r.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error,
     ).catch(() => {});
   }, []);
-  const { refreshing, onRefresh } = usePullRefresh(onResult);
+  const { refreshing, onRefresh, round } = usePullRefresh(onResult);
+  const pull = usePullToRefresh(refreshing, onRefresh);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -539,9 +540,11 @@ export default function Home() {
       <ScrollView
         style={styles.container} contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="never"
-        refreshControl={<PullRefresh refreshing={refreshing} onRefresh={onRefresh} />}
+        {...pull.scrollProps} refreshControl={pull.refreshControl}
       >
         {header}
+        {/* New key after each refresh: the cards fade and slide in again. */}
+        <View key={round}>
         {loaded && txns.length === 0 ? (
           <HomeCard
             title="Welcome" action="Add a transaction" index={0}
@@ -553,7 +556,9 @@ export default function Home() {
             </Text>
           </HomeCard>
         ) : body}
+        </View>
       </ScrollView>
+      {pull.indicator}
       <SyncToast
         toast={toast} onDismiss={() => setToast(null)}
         onView={() => { setToast(null); router.navigate('/transactions'); }}
