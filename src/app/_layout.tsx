@@ -116,7 +116,6 @@ export default function RootLayout() {
     <StatusBar style="auto" />
     <SQLiteProvider databaseName="fintrack.db" onInit={migrate}>
       <AppearanceLoader />
-      <AppSync />
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ title: '', headerTransparent: true, headerShadowVisible: false, headerBackTitle: 'Home' }} />
@@ -132,6 +131,7 @@ export default function RootLayout() {
         <Stack.Screen name="customize" options={{ title: 'Customize layout', ...PLAIN, headerBackTitle: 'Settings' }} />
         <Stack.Screen name="import" options={{ title: 'Import statement', ...LARGE }} />
       </Stack>
+      <AppSync />
     </SQLiteProvider>
     </ThemeProvider>
     </GestureHandlerRootView>

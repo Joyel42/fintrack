@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useDataVersion } from '../../dataVersion';
-import { RefreshResult, usePullRefresh } from '../../sync';
+import { RefreshResult, useManualSync, usePullRefresh } from '../../sync';
 import { daysUntil, loanStats, loanTag } from '../../loanStats';
 import {
   CardRow, Category, getLayout, getOverallBudget, ignoreClosed, listCards, listCategories,
@@ -209,6 +209,7 @@ export default function Home() {
   }, []);
   const { refreshing, onRefresh, round, added } = usePullRefresh(onResult);
   const pull = usePullToRefresh(refreshing, onRefresh, added);
+  const manualSync = useManualSync();
 
 
   useFocusEffect(
@@ -296,7 +297,7 @@ export default function Home() {
         </HeaderButton>
       )}
     >
-      <SyncButton syncing={refreshing} onPress={onRefresh} />
+      <SyncButton syncing={refreshing} onPress={onRefresh} showLastSynced={manualSync} />
     </ScreenHeader>
   );
 

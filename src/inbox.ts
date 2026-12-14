@@ -49,7 +49,44 @@ export async function saveInboxConfig(db: SQLiteDatabase, cfg: InboxConfig): Pro
   await putSetting(db, 'inbox_enabled', cfg.enabled ? 'on' : 'off');
   if (cfg.token.trim()) await SecureStore.setItemAsync(TOKEN_KEY, cfg.token.trim());
   else await SecureStore.deleteItemAsync(TOKEN_KEY);
+  autoSyncListeners.forEach((l) => l()); // Home shows "Last synced" only while the inbox is on
   return null;
+}
+
+// Auto sync: whether the app checks the inbox by itself (when it opens, comes back to the
+// foreground, and every `everySec` while open), or only on "Check now" / pull-to-refresh.
+// On, every 30 seconds, unless the user changed it.
+export const AUTO_SYNC_CHOICES = [30, 60, 300, 900] as const;
+export type AutoSyncEvery = (typeof AUTO_SYNC_CHOICES)[number];
+
+export interface AutoSync {
+  on: boolean;
+  everySec: AutoSyncEvery;
+}
+
+const autoSyncListeners = new Set<() => void>();
+
+// AppSync and Home listen so a change in Settings (auto sync, or the inbox on / off)
+// applies straight away.
+export function onAutoSyncChange(cb: () => void): () => void {
+  autoSyncListeners.add(cb);
+  return () => {
+    autoSyncListeners.delete(cb);
+  };
+}
+
+export async function getAutoSync(db: SQLiteDatabase): Promise<AutoSync> {
+  const every = Number(await setting(db, 'inbox_auto_every'));
+  return {
+    on: (await setting(db, 'inbox_auto')) !== 'off',
+    everySec: (AUTO_SYNC_CHOICES as readonly number[]).includes(every) ? (every as AutoSyncEvery) : 30,
+  };
+}
+
+export async function saveAutoSync(db: SQLiteDatabase, auto: AutoSync): Promise<void> {
+  await putSetting(db, 'inbox_auto', auto.on ? 'on' : 'off');
+  await putSetting(db, 'inbox_auto_every', String(auto.everySec));
+  autoSyncListeners.forEach((l) => l());
 }
 
 async function call(

@@ -36,6 +36,18 @@ export function inr(n: number): string {
   return `₹${n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
+// "just now", "12 min ago", "3 h ago", "yesterday", "4 days ago", then "on 2 Dec".
+export function timeAgo(t: number): string {
+  const min = Math.floor((Date.now() - t) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 7) return d === 1 ? 'yesterday' : `${d} days ago`;
+  return `on ${new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
+}
+
 // 1536 -> "1.5 KB". Binary units, one decimal from KB up.
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

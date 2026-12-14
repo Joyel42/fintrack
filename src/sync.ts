@@ -1,9 +1,9 @@
 import * as Haptics from 'expo-haptics';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { bumpDataVersion } from './dataVersion';
-import { getInboxConfig, syncInbox } from './inbox';
+import { getAutoSync, getInboxConfig, onAutoSyncChange, syncInbox } from './inbox';
 
 // "Refresh now": collect anything waiting in the cloud inbox (when it is set up) and make
 // every open screen reload. Used by the header button and by pull-to-refresh.
@@ -41,12 +41,26 @@ export interface RefreshResult {
 
 const NONE = { added: 0, debits: 0, credits: 0, debitTotal: 0, creditTotal: 0 };
 
-// When the inbox was last checked successfully (this app session only). Settings shows it.
+// When the inbox was last checked successfully. Settings shows it. Kept in the settings
+// table so it survives a restart (it matters most when auto sync is off).
 let lastSyncedAt: number | null = null;
+const LAST_SYNCED_KEY = 'inbox_last_synced';
 
 // `added` (how many new transactions the check found) is accepted for callers' convenience.
-export function markSynced(_added = 0): void {
+export function markSynced(db: SQLiteDatabase, _added = 0): void {
   lastSyncedAt = Date.now();
+  listeners.forEach((l) => l());
+  db.runAsync(
+    'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', LAST_SYNCED_KEY, String(lastSyncedAt),
+  ).catch(() => {});
+}
+
+// Reads the saved time once at launch (AppSync calls it).
+export async function loadLastSynced(db: SQLiteDatabase): Promise<void> {
+  const r = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', LAST_SYNCED_KEY);
+  const t = Number(r?.value);
+  if (!t || (lastSyncedAt !== null && lastSyncedAt >= t)) return;
+  lastSyncedAt = t;
   listeners.forEach((l) => l());
 }
 
@@ -62,6 +76,30 @@ export function useLastSynced(): number | null {
   );
 }
 
+// True when the inbox is on but auto sync is off: syncing is up to the user, so Home shows
+// when it last happened.
+export function useManualSync(): boolean {
+  const db = useSQLiteContext();
+  const [manual, setManual] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    const load = () => {
+      Promise.all([getInboxConfig(db), getAutoSync(db)])
+        .then(([cfg, auto]) => {
+          if (!gone) setManual(cfg.enabled && !auto.on);
+        })
+        .catch(() => {});
+    };
+    load();
+    const unlisten = onAutoSyncChange(load);
+    return () => {
+      gone = true;
+      unlisten();
+    };
+  }, [db]);
+  return manual;
+}
+
 export async function refreshNow(db: SQLiteDatabase): Promise<RefreshResult> {
   if (syncing) return { ok: true, skipped: 'busy', message: 'Already refreshing.', ...NONE };
   setSyncing(true);
@@ -75,7 +113,7 @@ export async function refreshNow(db: SQLiteDatabase): Promise<RefreshResult> {
     bumpDataVersion();
     if (!r) return { ok: true, skipped: 'busy', message: 'Already refreshing.', ...NONE };
     if (!r.ok) return { ok: false, message: r.error, ...NONE };
-    markSynced(r.added);
+    markSynced(db, r.added);
     return { ...r, message: r.added > 0 ? `${r.added} new.` : 'Up to date.' };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e), ...NONE };

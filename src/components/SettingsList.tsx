@@ -11,13 +11,20 @@ import {
   Appearance, eraseAllData, exportBackup, getAppearance, restoreBackup, setAppearance,
 } from '../db/db';
 import { bumpDataVersion } from '../dataVersion';
+import { timeAgo } from '../format';
 import { loadSampleData, removeSampleData } from '../sampleData';
-import { clearInbox, getInboxConfig, saveInboxConfig, syncInbox } from '../inbox';
+import {
+  AutoSyncEvery, clearInbox, getAutoSync, getInboxConfig, saveAutoSync, saveInboxConfig, syncInbox,
+} from '../inbox';
 import { applyAppearance, C, PREVIEW, Text, TextInput } from '../theme';
 import Constants from 'expo-constants';
 import { markSynced, useLastSynced } from '../sync';
 import { StorageCard } from './StorageCard';
-import { Button, Card, animateLayout, FadeIn, PressableScale, SectionTitle } from '../ui';
+import { Button, Card, animateLayout, FadeIn, PressableScale, SectionTitle, Segmented } from '../ui';
+
+const EVERY: ReadonlyArray<readonly [string, string]> = [
+  ['30', '30 sec'], ['60', '1 min'], ['300', '5 min'], ['900', '15 min'],
+];
 
 // The Settings tab: look of the app, and backup / restore / erase.
 export function SettingsList() {
@@ -31,6 +38,8 @@ export function SettingsList() {
   const [showSecret, setShowSecret] = useState(false);
   const [checking, setChecking] = useState(false);
   const [showConn, setShowConn] = useState(false);
+  const [autoOn, setAutoOn] = useState(true);
+  const [autoEvery, setAutoEvery] = useState<AutoSyncEvery>(30);
   const lastSynced = useLastSynced();
   const insets = useSafeAreaInsets();
   const [status, setStatus] = useState('');
@@ -42,6 +51,10 @@ export function SettingsList() {
       setInboxUrl(c.url);
       setInboxToken(c.token);
       setInboxOn(c.enabled);
+    }).catch(() => {});
+    getAutoSync(db).then((a) => {
+      setAutoOn(a.on);
+      setAutoEvery(a.everySec);
     }).catch(() => {});
   }, [db]);
 
@@ -80,8 +93,17 @@ export function SettingsList() {
 
   async function toggleInbox(on: boolean) {
     if (await saveInbox(on)) {
-      say(on ? 'On. Messages are collected whenever the app opens.' : 'Off. Nothing is collected.', on);
+      say(on
+        ? (autoOn ? 'On. New messages are collected automatically.' : 'On. Use Check now or pull down on Home to collect.')
+        : 'Off. Nothing is collected.', on);
     }
+  }
+
+  function changeAuto(on: boolean, every: AutoSyncEvery) {
+    animateLayout();
+    setAutoOn(on);
+    setAutoEvery(every);
+    saveAutoSync(db, { on, everySec: every }).catch(() => {});
   }
 
   async function syncNow() {
@@ -98,7 +120,7 @@ export function SettingsList() {
       const bits = [`${r.added} added`];
       if (r.duplicate > 0) bits.push(`${r.duplicate} already saved`);
       if (r.unparsed > 0) bits.push(`${r.unparsed} not recognised`);
-      markSynced(r.added);
+      markSynced(db, r.added);
       say(`Connected. ${bits.join(', ')}.`, true);
     }
   }
@@ -269,7 +291,7 @@ export function SettingsList() {
                     size={15} color={statusColor as string}
                   />
                   <Text style={[styles.status, { color: statusColor }]} numberOfLines={3}>
-                    {statusText}{!inboxMsg && statusGood && lastSynced ? ` · ${ago(lastSynced)}` : ''}
+                    {statusText}{!inboxMsg && statusGood && lastSynced ? ` · ${timeAgo(lastSynced)}` : ''}
                   </Text>
                 </View>
               </View>
@@ -283,39 +305,70 @@ export function SettingsList() {
                 title={checking ? 'Checking...' : 'Check now'} style={{ flex: 1 }} onPress={syncNow}
               />
               <Button
-                title={showConn ? 'Connection ▴' : 'Connection ▾'} variant="secondary" style={{ flex: 1 }}
+                title={showConn ? 'Manage ▴' : 'Manage ▾'} variant="secondary" style={{ flex: 1 }}
                 onPress={() => { animateLayout(); setShowConn((v) => !v); }}
               />
             </View>
             {showConn ? (
-              <View style={{ gap: 8 }}>
-                <Text style={styles.label}>Inbox URL</Text>
-                <TextInput
-                  style={styles.field} value={inboxUrl} onChangeText={setInboxUrl}
-                  placeholder="https://fintrack-inbox.you.workers.dev"
-                  autoCapitalize="none" autoCorrect={false} keyboardType="url"
-                />
-                <Text style={styles.label}>Secret</Text>
-                <View style={styles.secretRow}>
+              <View style={styles.panel}>
+                <View style={styles.section}>
+                  <PanelHeading icon="link-outline" title="Connection" />
+                  <Text style={styles.label}>Inbox URL</Text>
                   <TextInput
-                    style={[styles.field, { flex: 1 }]} value={inboxToken} onChangeText={setInboxToken}
-                    placeholder="Secret only, without the word Bearer" secureTextEntry={!showSecret}
-                    autoCapitalize="none" autoCorrect={false}
+                    style={styles.field} value={inboxUrl} onChangeText={setInboxUrl}
+                    placeholder="https://fintrack-inbox.you.workers.dev"
+                    autoCapitalize="none" autoCorrect={false} keyboardType="url"
                   />
-                  <PressableScale
-                    label={showSecret ? 'Hide secret' : 'Show secret'}
-                    onPress={() => setShowSecret((v) => !v)}
-                  >
-                    <View style={styles.eye}>
-                      <Ionicons name={showSecret ? 'eye-off' : 'eye'} size={20} color={C.muted as string} />
-                    </View>
-                  </PressableScale>
+                  <Text style={styles.label}>Secret</Text>
+                  <View style={styles.secretRow}>
+                    <TextInput
+                      style={[styles.field, { flex: 1 }]} value={inboxToken} onChangeText={setInboxToken}
+                      placeholder="Secret only, without the word Bearer" secureTextEntry={!showSecret}
+                      autoCapitalize="none" autoCorrect={false}
+                    />
+                    <PressableScale
+                      label={showSecret ? 'Hide secret' : 'Show secret'}
+                      onPress={() => setShowSecret((v) => !v)}
+                    >
+                      <View style={styles.eye}>
+                        <Ionicons name={showSecret ? 'eye-off' : 'eye'} size={20} color={C.muted as string} />
+                      </View>
+                    </PressableScale>
+                  </View>
+                  <Button title="Save & check" onPress={syncNow} />
+                  <Text style={styles.hint}>
+                    The secret is kept in the iPhone keychain and is not part of backups. Once a
+                    message is saved in the app it is deleted from the inbox.
+                  </Text>
                 </View>
-                <Button title="Save & check" onPress={syncNow} />
-                <Text style={styles.hint}>
-                  The secret is kept in the iPhone keychain and is not part of backups. Once a
-                  message is saved in the app it is deleted from the inbox.
-                </Text>
+                {inboxOn ? (
+                  <View style={[styles.section, styles.divided]}>
+                    <PanelHeading icon="timer-outline" title="Auto sync" />
+                    <View style={styles.switchRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.autoTitle}>Sync automatically</Text>
+                        <Text style={styles.hint}>
+                          {autoOn
+                            ? 'Checks when the app opens, when you come back to it, and while it stays open.'
+                            : 'Checks once when the app opens. After that, only when you tap Sync now or pull down on Home.'}
+                        </Text>
+                      </View>
+                      <Switch
+                        value={autoOn} onValueChange={(v) => changeAuto(v, autoEvery)}
+                        accessibilityLabel="Sync automatically"
+                      />
+                    </View>
+                    {autoOn ? (
+                      <View style={{ gap: 6 }}>
+                        <Text style={styles.label}>Check every</Text>
+                        <Segmented
+                          options={EVERY} value={String(autoEvery)}
+                          onChange={(v) => changeAuto(true, Number(v) as AutoSyncEvery)}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
             ) : null}
           </Card>
@@ -379,12 +432,16 @@ export function SettingsList() {
   );
 }
 
-function ago(t: number): string {
-  const min = Math.floor((Date.now() - t) / 60000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min} min ago`;
-  return `${Math.floor(min / 60)} h ago`;
+// Small icon + title at the top of each section in the Manage panel.
+function PanelHeading({ icon, title }: { icon: keyof typeof Ionicons.glyphMap; title: string }) {
+  return (
+    <View style={styles.panelHeading}>
+      <Ionicons name={icon} size={16} color={C.link as string} />
+      <Text style={styles.panelTitle} accessibilityRole="header">{title}</Text>
+    </View>
+  );
 }
+
 
 const LOOKS = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as const;
 
@@ -458,6 +515,12 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   status: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
   buttons: { flexDirection: 'row', gap: 10 },
+  panel: { gap: 18, paddingTop: 4 },
+  section: { gap: 8 },
+  divided: { paddingTop: 18, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+  panelHeading: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
+  panelTitle: { fontSize: 13, fontWeight: '700', color: C.link, textTransform: 'uppercase', letterSpacing: 0.6 },
+  autoTitle: { fontSize: 15, fontWeight: '600' },
   field: { backgroundColor: C.fill, borderRadius: 12, padding: 12, fontSize: 16, minHeight: 44 },
   hint: { fontSize: 13, color: C.muted },
   label: { fontSize: 13, fontWeight: '600', color: C.muted },
