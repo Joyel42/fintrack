@@ -108,7 +108,7 @@ export function MerchantsList() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 16 },
+  container: { flex: 1, paddingHorizontal: 16, backgroundColor: C.bg },
   content: { paddingBottom: 32 },
   filters: { marginBottom: 16, gap: 12 },
   search: {
