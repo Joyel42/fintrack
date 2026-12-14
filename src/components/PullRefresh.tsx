@@ -1,21 +1,26 @@
 import { ReactElement, useEffect, useRef, useState } from 'react';
 import {
-  Animated, Easing, Image, NativeScrollEvent, NativeSyntheticEvent, Platform, RefreshControl, StyleSheet,
+  Animated, Easing, NativeScrollEvent, NativeSyntheticEvent, Platform, RefreshControl, StyleSheet,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, Text, useChartColors } from '../theme';
 import { motionReduced } from '../ui';
+import { LogoMark } from './LogoMark';
 
 const THRESHOLD = 70; // pull this far (pt) and let go to refresh
+const BARS_DONE = THRESHOLD * 0.75; // the three bars fill over this much pull, then the arrow draws
+const BAR_STEP = BARS_DONE / 3;
 
 // Pull-to-refresh for the tab screens. Their scroll views draw their own header under the
 // status bar, so the system spinner would sit hidden behind it. On iOS the app logo shows
-// just below the status bar instead: it spins into place as you pull and pops when letting
-// go will refresh, flips like a coin over a pulsing glow while it works, then either bursts
-// into sparks with "+N" when new transactions came in, or gives a little nod when there was
-// nothing new. Android can't pull past the
+// just below the status bar instead and builds itself under your finger: each bar grows in
+// turn with a haptic tick, then the trend arrow draws in once letting go will refresh. While
+// it works the bars bounce like an equalizer over a pulsing glow, then it either bursts
+// into sparks with "+N" (the glow fading out) when new transactions came in, or pops into
+// a "Nothing new" pill with no glow
+// when there was nothing new. Android can't pull past the
 // top, so it keeps the system spinner.
 //
 // Spread `scrollProps` on the ScrollView / FlatList, pass `refreshControl`, and render
@@ -32,6 +37,7 @@ export function usePullToRefresh(refreshing: boolean, onRefresh: () => void, add
   const pull = useRef(new Animated.Value(0)).current;
   const [armed, setArmed] = useState(false);
   const armedRef = useRef(false);
+  const barsRef = useRef(0); // bars filled so far in this pull, for the haptic ticks
 
   if (Platform.OS !== 'ios') {
     return {
@@ -47,7 +53,13 @@ export function usePullToRefresh(refreshing: boolean, onRefresh: () => void, add
     if (armedRef.current === value) return;
     armedRef.current = value;
     setArmed(value);
-    if (value) Haptics.selectionAsync().catch(() => {});
+    if (value) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+  };
+
+  const tickBars = (distance: number) => {
+    const filled = Math.min(3, Math.floor(distance / BAR_STEP));
+    if (filled > barsRef.current && !refreshing) Haptics.selectionAsync().catch(() => {});
+    barsRef.current = filled;
   };
 
   return {
@@ -56,11 +68,20 @@ export function usePullToRefresh(refreshing: boolean, onRefresh: () => void, add
       onScroll: (e) => {
         const distance = Math.max(0, -e.nativeEvent.contentOffset.y);
         pull.setValue(distance);
+        tickBars(distance);
         setArmedOnce(distance >= THRESHOLD);
       },
       onScrollEndDrag: (e) => {
-        if (-e.nativeEvent.contentOffset.y >= THRESHOLD && !refreshing) onRefresh();
+        // Go by what the user saw (the arrow fully drawn), not only the offset at release.
+        const ready = armedRef.current || -e.nativeEvent.contentOffset.y >= THRESHOLD;
+        if (ready && !refreshing) onRefresh();
         setArmedOnce(false);
+        barsRef.current = 0;
+        // Shrink the logo away ourselves: the scroll view doesn't always report every frame
+        // of its bounce back, which used to leave the logo stuck half-drawn on screen.
+        Animated.timing(pull, {
+          toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: false,
+        }).start();
       },
     },
     indicator: <PullIndicator pull={pull} armed={armed} refreshing={refreshing} added={added} />,
@@ -72,13 +93,13 @@ type Phase = 'idle' | 'busy' | 'done';
 // How long the finishing animation runs after a refresh ends, so a screen can show its own
 // message (Home's toast) once the logo has finished instead of on top of it.
 export function pullFinishMs(added: number): number {
-  return added > 0 ? 1800 : 850;
+  return added > 0 ? 1800 : 1100;
 }
 
 const LOGO = 38;
+const AREA = 76; // height of the indicator strip (room for the sparks)
 const GLOW = 76;
 const SPARKS = 8;
-const LOGO_SRC = require('../../assets/icon.png');
 
 function loop(value: Animated.Value, duration: number, easing = Easing.linear): Animated.CompositeAnimation {
   value.setValue(0);
@@ -94,12 +115,11 @@ function PullIndicator(
   const chart = useChartColors();
   const [phase, setPhase] = useState<Phase>('idle');
   const show = useRef(new Animated.Value(0)).current; // whole indicator, while busy / done
-  const flip = useRef(new Animated.Value(0)).current; // coin flip while busy
+  const wave = useRef(new Animated.Value(0)).current; // bars bouncing while busy
   const glow = useRef(new Animated.Value(0)).current; // glow pulse while busy
   const burst = useRef(new Animated.Value(0)).current; // sparks flying out
   const count = useRef(new Animated.Value(0)).current; // "+N" popping in
   const logoOut = useRef(new Animated.Value(1)).current; // logo scale when done
-  const nod = useRef(new Animated.Value(0)).current; // -1..1 wiggle when nothing new
   const loops = useRef<Animated.CompositeAnimation[]>([]);
 
   useEffect(() => {
@@ -109,16 +129,15 @@ function PullIndicator(
       logoOut.setValue(1);
       burst.setValue(0);
       count.setValue(0);
-      nod.setValue(0);
       if (!motionReduced()) {
-        loops.current = [loop(flip, 900, Easing.inOut(Easing.cubic)), loop(glow, 1200, Easing.inOut(Easing.sin))];
+        loops.current = [loop(wave, 900), loop(glow, 1200, Easing.inOut(Easing.sin))];
         loops.current.forEach((a) => a.start());
       }
       return undefined;
     }
     if (phase !== 'busy') return undefined;
     loops.current.forEach((a) => a.stop());
-    flip.setValue(0);
+    wave.setValue(0);
     setPhase('done');
     const fade = Animated.timing(show, {
       toValue: 0, duration: 260, easing: Easing.in(Easing.cubic), useNativeDriver: true,
@@ -137,11 +156,16 @@ function PullIndicator(
         fade,
       ]).start(() => setPhase('idle'));
     } else {
+      // Nothing new: the logo shrinks away and the same pill as "+N" pops in, saying so.
       Animated.sequence([
-        Animated.timing(nod, { toValue: -1, duration: 90, useNativeDriver: true }),
-        Animated.timing(nod, { toValue: 1, duration: 140, useNativeDriver: true }),
-        Animated.timing(nod, { toValue: 0, duration: 110, useNativeDriver: true }),
-        Animated.delay(200),
+        Animated.parallel([
+          Animated.timing(logoOut, { toValue: 0, duration: 160, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+          Animated.sequence([
+            Animated.delay(100),
+            Animated.spring(count, { toValue: 1, speed: 18, bounciness: 12, useNativeDriver: true }),
+          ]),
+        ]),
+        Animated.delay(450),
         fade,
       ]).start(() => setPhase('idle'));
     }
@@ -158,39 +182,54 @@ function PullIndicator(
   if (phase === 'idle') {
     const opacity = pull.interpolate({ inputRange: [6, 34], outputRange: [0, 1], extrapolate: 'clamp' });
     const scale = pull.interpolate({
-      inputRange: [0, THRESHOLD, THRESHOLD + 40], outputRange: [0.35, 1, 1.12], extrapolate: 'clamp',
+      inputRange: [0, THRESHOLD, THRESHOLD + 40], outputRange: [0.6, 1, 1.12], extrapolate: 'clamp',
     });
-    const rotate = pull.interpolate({ inputRange: [0, THRESHOLD], outputRange: ['-300deg', '0deg'], extrapolate: 'clamp' });
-    const glowOpacity = pull.interpolate({ inputRange: [0, THRESHOLD], outputRange: [0, 0.35], extrapolate: 'clamp' });
+    // Pulling past the threshold tips the tile up a little, as if the arrow were pulling it.
+    const tilt = pull.interpolate({
+      inputRange: [THRESHOLD, THRESHOLD + 40], outputRange: ['0deg', '-8deg'], extrapolate: 'clamp',
+    });
+    const bars = [0, 1, 2].map((k) => pull.interpolate({
+      inputRange: [k * BAR_STEP, (k + 1) * BAR_STEP - 4, (k + 1) * BAR_STEP],
+      outputRange: [0.06, 1.12, 1],
+      extrapolate: 'clamp',
+    }));
+    const arrowReveal = pull.interpolate({
+      inputRange: [BARS_DONE, THRESHOLD], outputRange: [0, 1], extrapolate: 'clamp',
+    });
     return (
       <Animated.View
         pointerEvents="none" accessible accessibilityLabel={label}
         style={[styles.wrap, { top, opacity }]}
       >
-        <Animated.View style={[styles.glow, { backgroundColor: chart.spend, opacity: glowOpacity, transform: [{ scale }] }]} />
-        <Animated.View style={[styles.logoShadow, armed && styles.logoArmed, { transform: [{ scale }, { rotate }] }]}>
-          <Image source={LOGO_SRC} style={styles.logo} />
+        <Animated.View style={[styles.logoShadow, armed && styles.logoArmed, { transform: [{ scale }, { rotate: tilt }] }]}>
+          <LogoMark size={LOGO} bars={bars} arrowReveal={arrowReveal} />
         </Animated.View>
       </Animated.View>
     );
   }
 
   // Busy and done: driven on the native thread.
-  const flipY = flip.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  // Each bar peaks a third of a beat after the one before it.
+  const PEAKS = [[1, 0.45, 0.45, 1], [0.45, 1, 0.45, 0.45], [0.45, 0.45, 1, 0.45]];
+  const waveBars = PEAKS.map((outputRange) => wave.interpolate({ inputRange: [0, 1 / 3, 2 / 3, 1], outputRange }));
+
+  // The glow pulses while busy and fades out with the sparks; none for "Nothing new".
+  const showGlow = phase === 'busy' || added > 0;
   const glowScale = glow.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.85, 1.25, 0.85] });
   const glowOpacity = phase === 'busy'
     ? glow.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.25, 0.5, 0.25] })
     : burst.interpolate({ inputRange: [0, 1], outputRange: [0.4, 0] });
-  const nodTurn = nod.interpolate({ inputRange: [-1, 1], outputRange: ['-14deg', '14deg'] });
 
   return (
     <Animated.View
       pointerEvents="none" accessible accessibilityLiveRegion="polite" accessibilityLabel={label}
       style={[styles.wrap, { top, opacity: show }]}
     >
-      <Animated.View
-        style={[styles.glow, { backgroundColor: chart.spend, opacity: glowOpacity, transform: [{ scale: glowScale }] }]}
-      />
+      {showGlow ? (
+        <Animated.View
+          style={[styles.glow, { backgroundColor: chart.spend, opacity: glowOpacity, transform: [{ scale: glowScale }] }]}
+        />
+      ) : null}
       {phase === 'done' && added > 0
         ? Array.from({ length: SPARKS }, (_, k) => {
           const angle = (k / SPARKS) * 2 * Math.PI;
@@ -213,14 +252,20 @@ function PullIndicator(
         : null}
       <Animated.View
         style={[styles.logoShadow, styles.logoArmed, {
-          transform: [{ perspective: 400 }, { rotateY: flipY }, { rotate: nodTurn }, { scale: logoOut }],
+          transform: [{ scale: logoOut }],
         }]}
       >
-        <Image source={LOGO_SRC} style={styles.logo} />
+        <LogoMark size={LOGO} bars={phase === 'busy' ? waveBars : undefined} />
       </Animated.View>
       {phase === 'done' && added > 0 ? (
         <Animated.View style={[styles.countWrap, { backgroundColor: chart.spend, transform: [{ scale: count }] }]}>
           <Text style={styles.countText} numberOfLines={1}>{`+${added > 99 ? '99' : added}`}</Text>
+        </Animated.View>
+      ) : null}
+      {phase === 'done' && added === 0 ? (
+        // Quiet on purpose: only new transactions get the bright pill.
+        <Animated.View style={[styles.quietWrap, { transform: [{ scale: count }] }]}>
+          <Text style={styles.quietText} numberOfLines={1}>Nothing new</Text>
         </Animated.View>
       ) : null}
     </Animated.View>
@@ -229,7 +274,7 @@ function PullIndicator(
 
 const styles = StyleSheet.create({
   wrap: {
-    position: 'absolute', left: 0, right: 0, height: GLOW, alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', left: 0, right: 0, height: AREA, alignItems: 'center', justifyContent: 'center',
     zIndex: 20,
   },
   glow: { position: 'absolute', width: GLOW, height: GLOW, borderRadius: GLOW / 2 },
@@ -238,11 +283,15 @@ const styles = StyleSheet.create({
     shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 },
   },
   logoArmed: { shadowColor: '#257de0', shadowOpacity: 0.6, shadowRadius: 10 },
-  logo: { width: LOGO, height: LOGO, borderRadius: LOGO * 0.26 },
   spark: { position: 'absolute', width: 7, height: 7, borderRadius: 3.5 },
   countWrap: {
     position: 'absolute', minWidth: LOGO, height: LOGO, borderRadius: LOGO / 2, paddingHorizontal: 10,
     alignItems: 'center', justifyContent: 'center',
   },
+  quietWrap: {
+    position: 'absolute', height: 28, borderRadius: 14, paddingHorizontal: 12,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: C.fill,
+  },
+  quietText: { color: C.muted, fontSize: 13, fontWeight: '600' },
   countText: { color: '#ffffff', fontSize: 16, fontWeight: '800' },
 });
