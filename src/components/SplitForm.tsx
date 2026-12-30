@@ -158,7 +158,7 @@ export function SplitForm({ txn, onDone }: { txn: Txn; onDone: () => void }) {
         </Text>
       ) : null}
 
-      <DateField label="Promised by" value={promised} onChange={setPromised} />
+      <DateField label="Pay back by" value={promised} onChange={setPromised} />
       <Text style={styles.hint}>
         The full {inr(txn.amount)} stays in your spending, in its own category, with a Lent tag.
       </Text>

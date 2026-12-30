@@ -6,12 +6,13 @@ import { inr } from '../format';
 import { shortDate } from '../loanStats';
 import { loanPurpose, SplitGroup } from '../split';
 import { C, Text } from '../theme';
+import { DueBadge } from './DueBadge';
 import { animateLayout, Button, Card, ListRow, ProgressBar, SPACE } from '../ui';
 
 // Payments you split, one row each: who has paid you back and what is left. Tap for the
 // people, and for the payment itself.
-export function SplitsCard({ groups, onSettle, onOpenPayment }: {
-  groups: SplitGroup<Loan>[]; onSettle: (l: Loan) => void; onOpenPayment: (l: Loan) => void;
+export function SplitsCard({ groups, today, onSettle, onOpenPayment }: {
+  groups: SplitGroup<Loan>[]; today: string; onSettle: (l: Loan) => void; onOpenPayment: (l: Loan) => void;
 }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
@@ -19,6 +20,8 @@ export function SplitsCard({ groups, onSettle, onOpenPayment }: {
       {groups.map((g, i) => {
         const first = g.entries[0];
         const isOpen = open === g.txnId;
+        // The earliest date among the people who still owe you.
+        const due = g.entries.filter((l) => l.outstanding > 0 && l.due_date).map((l) => l.due_date!).sort()[0];
         const last = i === groups.length - 1;
         const progress = g.left === 0
           ? 'all paid back' : `${g.paidCount} of ${g.entries.length} paid · ${inr(g.left)} left`;
@@ -28,13 +31,15 @@ export function SplitsCard({ groups, onSettle, onOpenPayment }: {
               icon="people" iconColor={PALETTE.orange}
               title={loanPurpose(first) ?? first.origin_name ?? 'Split payment'}
               subtitle={`${shortDate(first.created_at)} · ${progress}`}
-              last={last || isOpen}
+              last={last || isOpen} expanded={isOpen}
               right={<Text style={styles.value}>{inr(first.origin_amount ?? g.owed)}</Text>}
               onPress={() => {
                 animateLayout();
                 setOpen(isOpen ? null : g.txnId);
               }}
-            />
+            >
+              <DueBadge due={due ?? null} today={today} outstanding={g.left} />
+            </ListRow>
             {isOpen ? (
               <View style={styles.panel}>
                 <ProgressBar pct={g.owed > 0 ? (g.owed - g.left) / g.owed : 0} color={C.green} height={6} />

@@ -153,7 +153,7 @@ export function LoanLinkCard({ txn, onChanged }: { txn: Txn; onChanged: () => vo
             placeholder="Borrowed from (name)"
           />
           <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder="What was it for? (optional)" />
-          <DateField label="Promised by" value={promised} onChange={setPromised} />
+          <DateField label="Pay back by" value={promised} onChange={setPromised} />
           <Button
             title={`Mark ${inr(txn.amount)} as borrowed`}
             onPress={async () => finish(await linkTxnToLoan(db, txn.id, {

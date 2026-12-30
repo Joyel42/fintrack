@@ -14,7 +14,7 @@ function Row({ label, value, color }: { label: string; value: string; color?: st
 }
 
 // Lent out / returned / still owed (and the same for borrowed), overdue and the next
-// promised date. Used on the Lend & borrow screen and as an Insights card.
+// due date. Used on the Lend & borrow screen and as an Insights card.
 export function LoanOverview({ stats }: { stats: LoanStats }) {
   const { lent, borrowed, nextDue } = stats;
   if (lent.entries === 0 && borrowed.entries === 0) {
@@ -55,7 +55,7 @@ export function LoanOverview({ stats }: { stats: LoanStats }) {
       ) : null}
       {nextDue ? (
         <Text style={styles.next}>
-          Next promised: {nextDue.person} · {shortDate(nextDue.due)} · {inr(nextDue.amount)}
+          Next due: {nextDue.person} · {shortDate(nextDue.due)} · {inr(nextDue.amount)}
           {nextDue.direction === 'borrowed' ? ' (you owe)' : ''}
         </Text>
       ) : null}

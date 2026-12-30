@@ -9,10 +9,11 @@ import {
 } from '../db/db';
 import { toDateStr } from '../analytics';
 import { DateField } from '../components/DateField';
+import { DueBadge } from '../components/DueBadge';
 import { LoanOverview } from '../components/LoanOverview';
 import { SplitsCard } from '../components/SplitsCard';
 import { loanPurpose, splitGroups } from '../split';
-import { dueText, loanStats, shortDate } from '../loanStats';
+import { loanStats, shortDate } from '../loanStats';
 import { formatWhen, inr } from '../format';
 import { PALETTE } from '../categoryIcons';
 import { C, Text, TextInput } from '../theme';
@@ -91,9 +92,10 @@ export default function Ledger() {
   }
 
   function confirmPaid(l: Loan) {
+    const lent = l.direction === 'lent';
     Alert.alert(
-      `${l.person} paid you ${inr(l.outstanding)}?`,
-      'If the money is already in Transactions, open that payment and choose They repaid instead, so the two are linked.',
+      lent ? `${l.person} paid you ${inr(l.outstanding)}?` : `You paid ${l.person} ${inr(l.outstanding)}?`,
+      `If the money is already in Transactions, open that payment and choose ${lent ? 'They' : 'I'} repaid instead, so the two are linked.`,
       [{ text: 'Cancel', style: 'cancel' }, { text: 'Mark paid', onPress: () => settle(l) }],
     );
   }
@@ -174,7 +176,7 @@ export default function Ledger() {
       {splits.length > 0 ? (
         <FadeIn index={2}>
           <SectionTitle>Splits</SectionTitle>
-          <SplitsCard groups={splits} onSettle={confirmPaid} onOpenPayment={openPayment} />
+          <SplitsCard groups={splits} today={today} onSettle={confirmPaid} onOpenPayment={openPayment} />
         </FadeIn>
       ) : null}
 
@@ -201,7 +203,7 @@ export default function Ledger() {
           <TextInput
             style={styles.input} placeholder="What was it for? (optional)" value={note} onChangeText={setNote}
           />
-          <DateField label="Promised by" value={promised} onChange={setPromised} />
+          <DateField label="Pay back by" value={promised} onChange={setPromised} />
           <Button title="Add" onPress={add} />
         </Card>
       </FadeIn>
@@ -226,7 +228,7 @@ export default function Ledger() {
                   iconColor={l.split_txn_id !== null ? PALETTE.orange : lent ? PALETTE.blue : PALETTE.grey}
                   title={`${l.person}${settled ? '  ✓ settled' : ''}`}
                   subtitle={subtitle}
-                  last={i === sorted.length - 1 && !isOpen}
+                  last={i === sorted.length - 1 && !isOpen} expanded={isOpen}
                   right={(
                     <Text style={[styles.value, { color: lent ? C.green : C.text }]}>
                       {lent ? '+' : '-'}{inr(settled ? l.amount : l.outstanding)}
@@ -238,22 +240,16 @@ export default function Ledger() {
                     setRepay('');
                     setPurpose(l.note ?? '');
                   }}
-                />
-                {(() => {
-                  const due = dueText(l.due_date, today, l.outstanding);
-                  return due ? (
-                    <View style={styles.dueLine}>
-                      <Text style={{ fontSize: 13, color: due.overdue ? C.red : C.muted }}>{due.text}</Text>
+                >
+                  <DueBadge due={l.due_date} today={today} outstanding={l.outstanding} />
+                  {l.paid > 0 && !settled ? (
+                    <View style={styles.progress}>
+                      <ProgressBar pct={l.paid / l.amount} color={C.green} height={6} />
                     </View>
-                  ) : null;
-                })()}
-                {l.paid > 0 && !settled ? (
-                  <View style={styles.progress}>
-                    <ProgressBar pct={l.paid / l.amount} color={C.green} height={6} />
-                  </View>
-                ) : null}
+                  ) : null}
+                </ListRow>
                 {isOpen ? (
-                  <View style={styles.panel}>
+                  <View style={[styles.panel, i < sorted.length - 1 && styles.panelLine]}>
                     {l.origin_key && l.origin_at ? (
                       <PressableScale onPress={() => openPayment(l)} label="View the original payment">
                         <View style={styles.origin}>
@@ -287,26 +283,25 @@ export default function Ledger() {
                     {!settled ? (
                       <>
                         <DateField
-                          label="Promised by" value={l.due_date}
+                          label="Pay back by" value={l.due_date}
                           onChange={async (d) => {
                             await setLoanDueDate(db, l.id, d);
                             load();
                           }}
                         />
-                        <TextInput
-                          style={[styles.input, { backgroundColor: C.tint }]} placeholder="Repayment ₹"
-                          keyboardType="decimal-pad" value={repay} onChangeText={setRepay}
-                        />
-                        <View style={styles.row}>
-                          <Button title="Record" style={{ flex: 1 }} onPress={() => record(l)} />
-                          <Button
-                            title="Settle all" variant="secondary" style={{ flex: 1 }}
-                            onPress={() => settle(l)}
+                        <View style={[styles.row, { alignItems: 'center' }]}>
+                          <TextInput
+                            style={[styles.input, { flex: 1 }]} placeholder="Part repayment ₹"
+                            keyboardType="decimal-pad" value={repay} onChangeText={setRepay}
                           />
+                          <Button title="Record" variant="secondary" onPress={() => record(l)} />
                         </View>
+                        <Button title={`Mark ${inr(l.outstanding)} as paid`} onPress={() => confirmPaid(l)} />
                       </>
                     ) : null}
-                    <Button title="Delete entry" variant="danger" onPress={() => confirmDelete(l)} />
+                    <PressableScale label="Delete entry" onPress={() => confirmDelete(l)}>
+                      <Text style={styles.delete}>Delete entry</Text>
+                    </PressableScale>
                   </View>
                 ) : null}
               </FadeIn>
@@ -331,14 +326,15 @@ const styles = StyleSheet.create({
   input: {
     backgroundColor: C.tint, borderRadius: RADIUS.md, padding: SPACE.md, fontSize: 16,
   },
-  dueLine: { paddingHorizontal: SPACE.lg, paddingBottom: SPACE.sm, backgroundColor: C.card },
-  progress: { paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md, backgroundColor: C.card },
-  panel: { padding: SPACE.lg, gap: SPACE.sm, backgroundColor: C.card },
+  progress: { marginTop: SPACE.sm },
+  panel: { padding: SPACE.lg, gap: SPACE.md, backgroundColor: C.card },
+  panelLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
   origin: {
     flexDirection: 'row', alignItems: 'center', gap: SPACE.sm,
     backgroundColor: C.tint, borderRadius: RADIUS.md, padding: SPACE.md,
   },
   originTitle: { fontSize: 16, color: C.link },
   originText: { fontSize: 13, color: C.muted },
+  delete: { color: C.red, fontSize: 15, textAlign: 'center', paddingVertical: SPACE.md },
   empty: { color: C.muted, marginLeft: SPACE.lg },
 });

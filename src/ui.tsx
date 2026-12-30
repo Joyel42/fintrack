@@ -172,11 +172,13 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 }
 
 // One row inside a Card: optional icon, title, subtitle, right-hand content and a
-// chevron when it is tappable. Rows are separated by a hairline unless `last`.
+// chevron when it is tappable. `children` go under the subtitle, in line with it.
+// The chevron points down while `expanded` (rows that open in place). Rows are separated by a hairline unless `last`.
 export function ListRow(
-  { title, subtitle, right, icon, iconColor, onPress, last, danger }: {
+  { title, subtitle, right, icon, iconColor, onPress, last, danger, expanded, children }: {
     title: string; subtitle?: string; right?: ReactNode; icon?: keyof typeof Ionicons.glyphMap;
     iconColor?: string; onPress?: () => void; last?: boolean; danger?: boolean;
+    expanded?: boolean; children?: ReactNode;
   },
 ) {
   const body = (
@@ -185,9 +187,12 @@ export function ListRow(
       <View style={{ flex: 1 }}>
         <Text style={[styles.rowTitle, danger && { color: C.red }]}>{title}</Text>
         {subtitle ? <Text style={styles.rowSub}>{subtitle}</Text> : null}
+        {children}
       </View>
       {right}
-      {onPress ? <Ionicons name="chevron-forward" size={18} color={C.faint as string} /> : null}
+      {onPress ? (
+        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color={C.faint as string} />
+      ) : null}
     </View>
   );
   return onPress ? <PressableScale onPress={onPress}>{body}</PressableScale> : body;

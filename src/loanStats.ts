@@ -43,19 +43,39 @@ export function shortDate(date: string): string {
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
-// "Promised 12 Jan 2027", "Promised today", "Overdue by 3 days (promised 9 Jan 2027)".
-export function dueText(due: string | null, today: string, outstanding: number): {
-  text: string; overdue: boolean;
+// "today", "tomorrow", "in 12 days", "3 days ago".
+export function daysAway(date: string, today: string): string {
+  const days = daysUntil(date, today);
+  if (days === 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  if (days === -1) return 'yesterday';
+  return days > 0 ? `in ${days} days` : `${-days} days ago`;
+}
+
+const SOON_DAYS = 3;
+
+// For the badge on an unpaid entry: "Due 1 Feb · in 33 days", "Due today", "5 days overdue".
+export function dueLabel(due: string | null, today: string): {
+  text: string; tone: 'normal' | 'soon' | 'overdue';
 } | null {
   if (!due) return null;
-  if (outstanding <= 0) return { text: `Promised ${shortDate(due)}`, overdue: false };
   const days = daysUntil(due, today);
-  if (days < 0) {
-    const n = -days;
-    return { text: `Overdue by ${n} day${n === 1 ? '' : 's'} (promised ${shortDate(due)})`, overdue: true };
-  }
-  if (days === 0) return { text: 'Promised today', overdue: false };
-  return { text: `Promised ${shortDate(due)}`, overdue: false };
+  if (days < 0) return { text: `${-days} day${days === -1 ? '' : 's'} overdue`, tone: 'overdue' };
+  if (days <= 1) return { text: `Due ${daysAway(due, today)}`, tone: 'soon' };
+  // The year only matters when the same day and month could mean another one.
+  const date = days < 300 ? shortDate(due).slice(0, -5) : shortDate(due);
+  return { text: `Due ${date} · ${daysAway(due, today)}`, tone: days <= SOON_DAYS ? 'soon' : 'normal' };
+}
+
+// Quick due dates. A month from 31 Jan is the last day of February.
+export function dueChoices(today: string): Array<{ label: string; date: string }> {
+  const [y, m, d] = today.split('-').map(Number);
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const lastOfNext = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return [
+    { label: '1 week', date: iso(Date.UTC(y, m - 1, d + 7)) },
+    { label: '1 month', date: iso(Date.UTC(y, m, Math.min(d, lastOfNext))) },
+  ];
 }
 
 function emptySide(): SideStats {
