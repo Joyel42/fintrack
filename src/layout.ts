@@ -27,10 +27,10 @@ export const PAGE_ITEMS: Record<LayoutPage, LayoutItem[]> = {
   ],
   insights: [
     { id: 'summary', title: 'Spent, income and net' },
-    { id: 'trend', title: 'Spend vs income' },
-    { id: 'highlights', title: 'Highlights' },
     { id: 'categories', title: 'By category' },
     { id: 'merchants', title: 'Top people' },
+    { id: 'highlights', title: 'Highlights' },
+    { id: 'trend', title: 'Spend vs income' },
     { id: 'loans', title: 'Lend & borrow' },
   ],
 };
@@ -61,6 +61,12 @@ export function resolveLayout(items: LayoutItem[], saved: SavedLayout | null): R
   return ordered.map((i) => ({ ...i, visible: !hidden.has(i.id) }));
 }
 
+// Insights' default order before By category moved to the top. Saves made back then have no
+// version; one that still has exactly this order was never rearranged, so it moves to the new
+// default. Saves made since carry LAYOUT_VERSION and are always kept as they are.
+const OLD_INSIGHTS = 'summary,trend,highlights,categories,merchants,loans';
+export const LAYOUT_VERSION = 2;
+
 export function toSaved(items: ResolvedItem[]): SavedLayout {
   return { order: items.map((i) => i.id), hidden: items.filter((i) => !i.visible).map((i) => i.id) };
 }
@@ -71,7 +77,9 @@ export function parseLayout(json: string | null): SavedLayout | null {
     const v = JSON.parse(json);
     if (!Array.isArray(v?.order) || !Array.isArray(v?.hidden)) return null;
     const strings = (a: unknown[]) => a.filter((x): x is string => typeof x === 'string');
-    return { order: strings(v.order), hidden: strings(v.hidden) };
+    const order = strings(v.order);
+    const untouched = v.version === undefined && order.join() === OLD_INSIGHTS;
+    return { order: untouched ? PAGE_ITEMS.insights.map((i) => i.id) : order, hidden: strings(v.hidden) };
   } catch {
     return null;
   }

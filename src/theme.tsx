@@ -90,12 +90,12 @@ export function applyAppearance(value: 'system' | 'light' | 'dark'): void {
 export const CHART = {
   light: {
     spend: '#257de0', income: '#008a17', pos: '#0a7d33', neg: '#c0262d',
-    grid: '#e5e5ea', cursor: '#eef2fa', surface: '#ffffff', label: '#666666',
+    grid: '#e5e5ea', cursor: '#eef2fa', surface: '#ffffff', label: '#666666', ink: '#191919',
     slices: ['#2563eb', '#d97706', '#059669', '#9333ea', '#dc2626'], other: '#94a3b8',
   },
   dark: {
     spend: '#257de0', income: '#008a17', pos: '#34c759', neg: '#ff453a',
-    grid: '#3a3a3c', cursor: '#2c2c2e', surface: '#1c1c1e', label: '#98989d',
+    grid: '#3a3a3c', cursor: '#2c2c2e', surface: '#1c1c1e', label: '#98989d', ink: '#f2f2f7',
     slices: ['#3b82f6', '#d97706', '#10b981', '#a855f7', '#ef4444'], other: '#64748b',
   },
 };

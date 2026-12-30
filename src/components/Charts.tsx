@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, Pressable, ScrollView, ScrollViewInstance, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Circle, G, Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { CategoryRow, OTHER_ID, pieSlices, Slice } from '../analytics';
-import { FlowGroup } from '../flowGroups';
+import { biggestGroup, FlowGroup } from '../flowGroups';
 import { inr } from '../format';
 import { C, Text, useChartColors } from '../theme';
 import { categoryIcon, SPACE } from '../ui';
 
 const MIN_COL = 44; // touch target width of one bar group
 
-// Indian-style short amount for the small net labels: 1.2k, 3.4L, 1.1Cr.
+// Indian-style short amount for the small labels above the bars: 1.2k, 3.4L, 1.1Cr.
 function compact(n: number): string {
   const a = Math.abs(n);
   const f = (v: number) => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
@@ -191,32 +191,39 @@ export function DonutChart(
   );
 }
 
-// Spend vs income as paired bars per group, with the net printed above each pair.
-// Tap a group to highlight it (others dim) and read it in full below.
-// Groups still to come are drawn empty and can't be selected.
+// A bar with rounded top corners, standing flat on the baseline.
+function barPath(x: number, base: number, w: number, h: number): string {
+  const r = Math.min(4, h, w / 2);
+  return `M${x} ${base}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z`;
+}
+
+// Spend vs income as paired bars per group, with the amount spent printed above each pair.
+// One group is always picked out and read in full: the biggest one until another is tapped
+// (tap that one again to go back). Groups still to come are drawn empty and can't be selected.
 export function FlowChart({ groups, perLabel }: { groups: FlowGroup[]; perLabel: string }) {
   const chart = useChartColors();
   const [w, setW] = useState(0);
-  const [sel, setSel] = useState<number | null>(null);
+  const [tapped, setTapped] = useState<string | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const n = groups.length;
-  const h = 150;
+  const h = 170;
   // New data (another account, range or type): drop the selection and reopen on the latest bars.
   // The chart is not remounted, so it keeps its width and the card never collapses.
   useEffect(() => {
-    setSel(null);
+    setTapped(null);
     scrollRef.current?.scrollTo({ x: 1e6, animated: false });
   }, [groups]);
-  const top = 18; // room for the net label
-  const labelH = 20;
+  const top = 22; // room for the amount above the tallest bar
+  const labelH = 24;
   const width = Math.max(w, n * MIN_COL);
   const colW = n > 0 ? width / n : width;
-  const barW = Math.min(14, Math.max(6, colW * 0.28));
+  const barW = Math.min(20, Math.max(6, colW * 0.3));
   const max = Math.max(1, ...groups.map((g) => Math.max(g.spent, g.income)));
-  const plotH = h - top;
-  const barH = (v: number) => (v > 0 ? Math.max(3, (v / max) * (plotH - 4)) : 0);
-  const showNet = n <= 10;
-  const chosen = sel !== null ? groups[sel] : null;
+  const barH = (v: number) => (v > 0 ? Math.max(4, (v / max) * (h - top)) : 0);
+  const showAmounts = n <= 10;
+  const biggest = biggestGroup(groups);
+  const chosen = groups.find((g) => g.key === tapped) ?? biggest;
+  const onBiggest = chosen !== null && chosen.key === biggest?.key;
   const totalSpent = groups.reduce((s, g) => s + g.spent, 0);
   const totalIncome = groups.reduce((s, g) => s + g.income, 0);
   const summary = `Spend versus income by ${perLabel}. Total spent ${inr(totalSpent)}, income ${inr(totalIncome)}.`;
@@ -228,12 +235,20 @@ export function FlowChart({ groups, perLabel }: { groups: FlowGroup[]; perLabel:
 
   return (
     <View>
+      {chosen ? (
+        <View style={styles.flowHead}>
+          <Text style={styles.legendText}>{onBiggest ? `Your biggest ${perLabel}` : `Selected ${perLabel}`}</Text>
+          <Text style={styles.flowTitle} numberOfLines={1} adjustsFontSizeToFit>
+            {chosen.title} · {chosen.spent > 0 || chosen.income === 0
+              ? `${inr(chosen.spent)} spent` : `${inr(chosen.income)} income`}
+          </Text>
+        </View>
+      ) : null}
       <View style={styles.legend} accessible accessibilityLabel={summary}>
         <View style={[styles.swatch, { backgroundColor: chart.spend }]} />
         <Text style={styles.legendText}>Spent</Text>
         <View style={[styles.swatch, { backgroundColor: chart.income, marginLeft: 14 }]} />
         <Text style={styles.legendText}>Income</Text>
-        <Text style={[styles.legendText, { marginLeft: 'auto' }]}>+/- is net</Text>
       </View>
       <View style={{ minHeight: h + labelH }} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
         {w > 0 ? (
@@ -242,60 +257,60 @@ export function FlowChart({ groups, perLabel }: { groups: FlowGroup[]; perLabel:
             onContentSizeChange={scrollToRecent}
           >
             <View style={{ width, height: h + labelH }}>
-              <Svg width={width} height={h}>
-                <Line x1={0} x2={width} y1={h - 0.5} y2={h - 0.5} stroke={chart.grid} strokeWidth={1} />
-                <Line x1={0} x2={width} y1={top + plotH / 2} y2={top + plotH / 2} stroke={chart.grid} strokeWidth={1} strokeDasharray="3 4" />
+              <Svg width={width} height={h + labelH}>
                 {groups.map((g, i) => {
                   const cx = colW * i + colW / 2;
-                  const dim = sel !== null && sel !== i;
-                  const net = g.net;
+                  const on = chosen?.key === g.key;
+                  const spentH = barH(g.spent);
+                  const incomeH = barH(g.income);
                   return (
                     <G key={g.key}>
-                      {sel === i ? (
-                        <Rect x={colW * i + 2} y={0} width={colW - 4} height={h} rx={8} fill={chart.cursor} />
+                      {on ? (
+                        <Rect x={colW * i + 1} y={0} width={colW - 2} height={h + labelH} rx={10} fill={chart.cursor} />
                       ) : null}
                       {g.future ? (
                         <Line x1={cx - barW} x2={cx + barW} y1={h - 1} y2={h - 1} stroke={chart.grid} strokeWidth={2} strokeDasharray="2 3" />
                       ) : (
                         <>
-                          <Rect
-                            x={cx - barW - 1} y={h - barH(g.spent)} width={barW} height={barH(g.spent)}
-                            rx={3} fill={chart.spend} opacity={dim ? 0.35 : 1}
-                          />
-                          <Rect
-                            x={cx + 1} y={h - barH(g.income)} width={barW} height={barH(g.income)}
-                            rx={3} fill={chart.income} opacity={dim ? 0.35 : 1}
-                          />
-                          {(showNet || sel === i) && (g.spent > 0 || g.income > 0) ? (
+                          {spentH > 0 ? (
+                            <Path d={barPath(cx - barW - 1, h, barW, spentH)} fill={chart.spend} opacity={on ? 1 : 0.6} />
+                          ) : null}
+                          {incomeH > 0 ? (
+                            <Path d={barPath(cx + 1, h, barW, incomeH)} fill={chart.income} opacity={on ? 1 : 0.6} />
+                          ) : null}
+                          {/* Ends at the spent bar's edge, so a taller income bar beside it never covers it. */}
+                          {(showAmounts || on) && g.spent > 0 ? (
                             <SvgText
-                              x={cx} y={Math.max(11, h - barH(Math.max(g.spent, g.income)) - 5)}
-                              fontSize={10} fontWeight="700" textAnchor="middle"
-                              fill={net < 0 ? chart.neg : net > 0 ? chart.pos : chart.label}
-                              opacity={dim ? 0.45 : 1}
+                              x={cx} y={h - spentH - 7} fontSize={11} fontWeight="600"
+                              textAnchor={incomeH > spentH ? 'end' : 'middle'} fill={chart.ink}
                             >
-                              {`${net < 0 ? '-' : net > 0 ? '+' : ''}${compact(net)}`}
+                              {compact(g.spent)}
                             </SvgText>
+                          ) : null}
+                          {n <= 7 && g.spent === 0 && g.income === 0 ? (
+                            <SvgText x={cx} y={h - 8} fontSize={11} textAnchor="middle" fill={chart.label}>none</SvgText>
                           ) : null}
                         </>
                       )}
                     </G>
                   );
                 })}
+                <Line x1={0} x2={width} y1={h - 0.5} y2={h - 0.5} stroke={chart.grid} strokeWidth={1} />
               </Svg>
               <View style={styles.hitRow}>
                 {groups.map((g, i) => (
                   <Pressable
                     key={g.key} disabled={g.future} style={{ width: colW }}
-                    onPress={() => setSel(sel === i ? null : i)}
+                    onPress={() => setTapped(tapped === g.key ? null : g.key)}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: sel === i, disabled: g.future }}
+                    accessibilityState={{ selected: chosen?.key === g.key, disabled: g.future }}
                     accessibilityLabel={g.future
                       ? `${g.title}, still to come`
                       : `${g.title}. Spent ${inr(g.spent)}, income ${inr(g.income)}, net ${signed(g.net)}`}
                   >
                     <View style={styles.axisCol}>
                       {n <= 12 || i % 2 === 0 ? (
-                        <Text style={[styles.axisLabel, sel === i && styles.axisSel]} numberOfLines={1}>{g.label}</Text>
+                        <Text style={[styles.axisLabel, chosen?.key === g.key && styles.axisSel]} numberOfLines={1}>{g.label}</Text>
                       ) : null}
                     </View>
                   </Pressable>
@@ -307,7 +322,6 @@ export function FlowChart({ groups, perLabel }: { groups: FlowGroup[]; perLabel:
       </View>
       {chosen ? (
         <View style={styles.readout}>
-          <Text style={styles.readTitle}>{chosen.title}</Text>
           <View style={styles.readRow}>
             <View style={styles.readCell}>
               <Text style={styles.readLabel}>Spent</Text>
@@ -325,9 +339,7 @@ export function FlowChart({ groups, perLabel }: { groups: FlowGroup[]; perLabel:
             </View>
           </View>
         </View>
-      ) : (
-        <Text style={styles.hint}>Tap a bar to see the details.</Text>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -345,14 +357,14 @@ const styles = StyleSheet.create({
   swatch: { width: 10, height: 10, borderRadius: 3 },
   legendText: { fontSize: 13, color: C.muted },
   hitRow: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row', justifyContent: 'flex-start' },
-  axisCol: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
+  axisCol: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 5 },
   axisLabel: { fontSize: 11, color: C.muted, textAlign: 'center' },
   axisSel: { color: C.text, fontWeight: '700' },
   readout: { marginTop: SPACE.md, backgroundColor: C.tint, borderRadius: 12, padding: SPACE.md },
-  readTitle: { fontSize: 13, color: C.muted, marginBottom: 4 },
   readRow: { flexDirection: 'row', gap: SPACE.sm },
   readCell: { flex: 1 },
   readLabel: { fontSize: 12, color: C.muted },
   readValue: { fontSize: 15, fontWeight: '700' },
-  hint: { marginTop: SPACE.md, fontSize: 13, color: C.muted, textAlign: 'center' },
+  flowHead: { gap: 2, marginBottom: SPACE.md },
+  flowTitle: { fontSize: 20, fontWeight: '700' },
 });

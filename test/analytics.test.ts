@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spanLabel } from '../src/analytics';
 import {
   addDays, byBucket, byCategory, daysBetween, inRange, rangeFor, summarise, topMerchants,
   comparison, changePct, highlights, pieSlices, categoryMatcher, OTHER_ID,
@@ -117,5 +118,11 @@ console.log('ok: analytics tests passed');
   assert.ok(none(tx(null)) && !none(tx(3)));
   const other = categoryMatcher(OTHER_ID, cats, [3, 4]);
   assert.ok(other(tx(3)) && other(tx(4)) && !other(tx(1)) && !other(tx(2)));
-  console.log('ok: category selection tests passed');
+  // Comparison bar labels.
+assert.equal(spanLabel({ from: '2027-01-01', to: '2027-01-20' }), '1–20 Jan');
+assert.equal(spanLabel({ from: '2027-01-05', to: '2027-01-05' }), '5 Jan');
+assert.equal(spanLabel({ from: '2026-12-28', to: '2027-01-03' }), '28 Dec – 3 Jan');
+assert.equal(spanLabel({ from: '2026-01-01', to: '2026-12-31' }), 'Jan 26 – Dec 26');
+
+console.log('ok: category selection tests passed');
 }

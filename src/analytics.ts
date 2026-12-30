@@ -68,6 +68,19 @@ export function rangeLabel(r: DateRange): string {
   return `${f(r.from, !sameYear)} – ${f(r.to, true)}`;
 }
 
+// Short label for a comparison bar: "5 Jan", "1–20 Jan", "28 Dec – 3 Jan", and with years
+// when the range is long enough for the year to matter ("Jan 25 – Dec 25").
+export function spanLabel(r: DateRange): string {
+  const [fy, fm, fd] = r.from.split('-').map(Number);
+  const [ty, tm, td] = r.to.split('-').map(Number);
+  if (daysBetween(r.from, r.to) > 180) {
+    return `${MONTHS[fm - 1]} ${String(fy).slice(2)} – ${MONTHS[tm - 1]} ${String(ty).slice(2)}`;
+  }
+  if (r.from === r.to) return `${fd} ${MONTHS[fm - 1]}`;
+  if (fy === ty && fm === tm) return `${fd}–${td} ${MONTHS[fm - 1]}`;
+  return `${fd} ${MONTHS[fm - 1]} – ${td} ${MONTHS[tm - 1]}`;
+}
+
 export function inRange(t: Txn, r: DateRange): boolean {
   const day = t.occurred_at.slice(0, 10);
   return day >= r.from && day <= r.to;

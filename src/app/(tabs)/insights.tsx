@@ -5,7 +5,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useDataVersion } from '../../dataVersion';
 import { DateRangeControl } from '../../components/DateRangeControl';
-import { TileSwitch } from '../../components/TileSwitch';
 import { rangeOptions } from '../../dateRange';
 import {
   Category, getLayout, ignoreClosed, listCategories, listLoans, listTransactions, Loan, Txn,
@@ -18,42 +17,87 @@ import { PAGE_ITEMS, resolveLayout } from '../../layout';
 import {
   accountKey, biggestDay, byCategory, CategoryRow, changePct, comparison, DateRange,
   daysBetween, FlowType,
-  categoryMatcher, highlights, inRange, OTHER_ID, pieSlices, Preset, rangeFor, rangeLabel, summarise, toDateStr, topMerchants,
+  categoryMatcher, highlights, inRange, OTHER_ID, pieSlices, Preset, rangeFor, rangeLabel, spanLabel, summarise, toDateStr, topMerchants,
 } from '../../analytics';
 import { DonutChart, FlowChart } from '../../components/Charts';
 import { dayTitle, flowGroups, flowMode } from '../../flowGroups';
 import { accountLabel, inr } from '../../format';
-import { C, Text } from '../../theme';
+import { C, Text, useChartColors } from '../../theme';
 import {
   animateLayout, AnimatedNumber, CategoryBubble, Card, Chip, FadeIn, PressableScale,
-  SectionTitle,
+  ProgressBar, SectionTitle, Segmented,
 } from '../../ui';
 
 const INK = C.text;
 const INK_2 = C.muted;
 const GRID = C.border;
 
+const FLOW_OPTIONS = [['debit', 'Spend'], ['credit', 'Income']] as const;
 const PER: Record<string, string> = { hour: '3 hours', day: 'day', week: 'week', month: 'month' };
 const COMPARED: Partial<Record<Preset, string>> = {
   today: 'yesterday', '7d': 'the previous 7 days', month: 'last month', lastMonth: 'the month before',
 };
 
-// "▲ 12% vs last period" under a tile. For spend, up is bad (red); for income, up is good.
-function Delta({ pct, goodWhenUp, current }: { pct: number | null; goodWhenUp: boolean; current: number }) {
-  if (pct === null) return <Text style={styles.delta}> </Text>;
-  // Nothing yet in this period (e.g. just after midnight): "100% down" would only be noise.
-  if (current === 0 && pct < 0) return <Text style={styles.delta} numberOfLines={1}>nothing yet</Text>;
-  if (pct === 0) return <Text style={styles.delta} numberOfLines={1}>no change</Text>;
-  const up = pct > 0;
-  const good = up === goodWhenUp;
+interface Compared {
+  spent: [now: number, before: number];
+  income: [now: number, before: number];
+  current: DateRange;
+  previous: DateRange;
+  days: number;
+}
+
+// Spend or income now against the period before: two bars on one scale, and the change in words.
+// For spend, less is good (green); for income, more is good.
+function CompareRow({ label, values: [now, before], spans, color, goodWhenUp }: {
+  label: string; values: [number, number]; spans: [string, string]; color: string; goodWhenUp: boolean;
+}) {
+  const chart = useChartColors();
+  const pct = changePct(now, before);
+  // Nothing yet in this period (e.g. just after midnight): "100% less" would only be noise.
+  const change = pct === null ? '' : now === 0 ? 'nothing yet' : pct === 0 ? 'no change'
+    : `${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}% ${pct > 0 ? 'more' : 'less'}`;
+  const plain = pct === null || pct === 0 || now === 0;
+  const max = Math.max(now, before, 1);
   return (
-    <Text
-      style={[styles.delta, { color: good ? C.green : C.red }]}
-      numberOfLines={1} adjustsFontSizeToFit
-      accessibilityLabel={`${up ? 'up' : 'down'} ${Math.abs(pct)} percent versus previous period`}
+    <View
+      style={styles.cmpRow} accessible
+      accessibilityLabel={`${label}: ${inr(now)} in ${spans[0]}, ${inr(before)} in ${spans[1]}. ${change.replace(/[▲▼] /, '')}`}
     >
-      {up ? '▲' : '▼'} {Math.abs(pct)}%
-    </Text>
+      <View style={styles.cmpHead}>
+        <Text style={styles.cmpLabel}>{label}</Text>
+        <Text style={[styles.cmpChange, !plain && { color: pct > 0 === goodWhenUp ? C.green : C.red }]}>{change}</Text>
+      </View>
+      {([[spans[0], now, color], [spans[1], before, chart.other]] as const).map(([span, value, fill], i) => (
+        <View key={i} style={styles.cmpLine}>
+          <Text style={styles.cmpSpan} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{span}</Text>
+          <View style={{ flex: 1 }}>
+            <View style={[styles.cmpBar, { backgroundColor: fill, width: `${(value / max) * 100}%` }]} />
+          </View>
+          <Text style={styles.cmpValue} numberOfLines={1} adjustsFontSizeToFit>{inr(value)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// The lower half of the Spent / Income / Net card.
+function Comparison({ cmp, name }: { cmp: Compared; name: string }) {
+  const chart = useChartColors();
+  const spans: [string, string] = [spanLabel(cmp.current), spanLabel(cmp.previous)];
+  const any = ([now, before]: [number, number]) => now > 0 || before > 0;
+  if (cmp.spent[1] <= 0 && cmp.income[1] <= 0) {
+    return <Text style={styles.cmpNote}>Nothing from {spans[1]} to compare with yet.</Text>;
+  }
+  return (
+    <View style={styles.cmpBox}>
+      <Text style={styles.cmpNote}>Compared with {name}</Text>
+      {any(cmp.spent) ? (
+        <CompareRow label="Spent" values={cmp.spent} spans={spans} color={chart.spend} goodWhenUp={false} />
+      ) : null}
+      {any(cmp.income) ? (
+        <CompareRow label="Income" values={cmp.income} spans={spans} color={chart.income} goodWhenUp />
+      ) : null}
+    </View>
   );
 }
 
@@ -129,6 +173,7 @@ function CategoryList(
 export default function Insights() {
   const db = useSQLiteContext();
   const version = useDataVersion();
+  const chart = useChartColors();
   const [txns, setTxns] = useState<Txn[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
   const today = toDateStr(new Date());
@@ -201,7 +246,7 @@ export default function Insights() {
   const merchants = topMerchants(
     activeCat === null ? scoped : scoped.filter(categoryMatcher(activeCat, cats, otherIds)), type, 8,
   );
-  const cmp = useMemo(() => {
+  const cmp = useMemo((): Compared | null => {
     if (preset === 'all') return null;
     const c = comparison(range, today);
     if (!c) return null;
@@ -209,8 +254,9 @@ export default function Insights() {
     const now = summarise(txns.filter((t) => inRange(t, c.current) && inAccount(t)));
     const before = summarise(txns.filter((t) => inRange(t, c.previous) && inAccount(t)));
     return {
-      spent: changePct(now.spent, before.spent),
-      income: changePct(now.income, before.income),
+      spent: [now.spent, before.spent],
+      income: [now.income, before.income],
+      ...c,
       days: daysBetween(c.current.from, c.current.to),
     };
   }, [txns, range, today, account, preset]);
@@ -242,16 +288,15 @@ export default function Insights() {
     summary: (i) => (
       <>
         <FadeIn>
-          <Card style={styles.tiles}>
+          <Card style={styles.cardPad}>
+            <View style={styles.tiles}>
             <View style={styles.tile}>
               <Text style={styles.tileLabel}>Spent</Text>
               <AnimatedNumber value={summary.spent} format={inr} style={styles.tileValue} />
-              <Delta pct={cmp ? cmp.spent : null} goodWhenUp={false} current={summary.spent} />
             </View>
             <View style={styles.tile}>
               <Text style={styles.tileLabel}>Income</Text>
               <AnimatedNumber value={summary.income} format={inr} style={styles.tileValue} />
-              <Delta pct={cmp ? cmp.income : null} goodWhenUp current={summary.income} />
             </View>
             <View style={styles.tile}>
               <Text style={styles.tileLabel}>Net</Text>
@@ -261,11 +306,15 @@ export default function Insights() {
                 style={[styles.tileValue, summary.net !== 0 && { color: summary.net > 0 ? C.green : C.red }]}
               />
             </View>
+            </View>
+            {cmp ? (
+              <>
+                <View style={styles.divider} />
+                <Comparison cmp={cmp} name={COMPARED[preset] ?? 'the previous period'} />
+              </>
+            ) : null}
           </Card>
         </FadeIn>
-        {cmp ? (
-          <Text style={styles.range}>Change vs {COMPARED[preset] ?? 'the previous period'}</Text>
-        ) : null}
       </>
     ),
     trend: (i) => (
@@ -289,22 +338,20 @@ export default function Insights() {
       <>
             <SectionTitle>Highlights</SectionTitle>
             <FadeIn index={1}>
-              <Card style={styles.cardPad}>
-                <View style={styles.hlRow}>
-                  <Text style={styles.hlLabel}>{type === 'debit' ? 'Payments' : 'Credits'}</Text>
+              <Card style={[styles.cardPad, styles.tiles]}>
+                <View style={styles.tile}>
+                  <Text style={styles.tileLabel}>{type === 'debit' ? 'Payments' : 'Credits'}</Text>
                   <Text style={styles.hlValue}>{hl.count}</Text>
                 </View>
-                <View style={styles.hlRow}>
-                  <Text style={styles.hlLabel}>Average per day</Text>
-                  <Text style={styles.hlValue}>{inr(hl.perDay)}</Text>
+                <View style={styles.tile}>
+                  <Text style={styles.tileLabel}>Per day</Text>
+                  <Text style={styles.hlValue} numberOfLines={1} adjustsFontSizeToFit>{inr(hl.perDay)}</Text>
                 </View>
                 {bigDay ? (
-                  <View style={styles.hlRow}>
-                    <Text style={styles.hlLabel}>Biggest day</Text>
-                    <Text style={styles.hlValue} numberOfLines={1}>
-                      {inr(bigDay.total)}
-                      <Text style={styles.pct}>  {dayTitle(bigDay.date)}</Text>
-                    </Text>
+                  <View style={styles.tile}>
+                    <Text style={styles.tileLabel}>Biggest day</Text>
+                    <Text style={styles.hlValue} numberOfLines={1} adjustsFontSizeToFit>{inr(bigDay.total)}</Text>
+                    <Text style={styles.pct} numberOfLines={1}>{dayTitle(bigDay.date)}</Text>
                   </View>
                 ) : null}
               </Card>
@@ -349,11 +396,24 @@ export default function Insights() {
                     key={m.key}
                     style={[styles.merchantRow, i < merchants.length - 1 && styles.merchantLine]}
                   >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.merchantName}>{m.name}</Text>
-                      <Text style={styles.pct}>{m.count} {m.count === 1 ? 'payment' : 'payments'}</Text>
+                    <View style={styles.initial}>
+                      <Text style={styles.initialText}>{(Array.from(m.name.trim())[0] ?? '?').toUpperCase()}</Text>
                     </View>
-                    <Text style={styles.catValue}>{inr(m.total)}</Text>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <View style={styles.merchantTop}>
+                        <Text style={styles.merchantName} numberOfLines={1}>{m.name}</Text>
+                        <Text style={styles.merchantValue}>{inr(m.total)}</Text>
+                      </View>
+                      <View style={styles.merchantTop}>
+                        <View style={{ flex: 1 }}>
+                          <ProgressBar
+                            pct={m.total / merchants[0].total} height={5}
+                            color={type === 'debit' ? chart.spend : chart.income}
+                          />
+                        </View>
+                        <Text style={styles.pct}>{m.count} {m.count === 1 ? 'payment' : 'payments'}</Text>
+                      </View>
+                    </View>
                   </View>
                 ))}
               </Card>
@@ -365,13 +425,7 @@ export default function Insights() {
   const firstTyped = shown.find((id) => TYPED.includes(id));
   const toggle = (
     <View style={styles.segmentWrap}>
-      <TileSwitch
-        options={[
-          { key: 'debit', label: 'Spend', value: inr(summary.spent), icon: 'arrow-up' },
-          { key: 'credit', label: 'Income', value: inr(summary.income), icon: 'arrow-down', tint: C.green },
-        ] as const}
-        value={type} onChange={chooseType}
-      />
+      <Segmented options={FLOW_OPTIONS} value={type} onChange={chooseType} />
     </View>
   );
 
@@ -419,14 +473,21 @@ const styles = StyleSheet.create({
   chipRow: { gap: 8, paddingVertical: 4 },
   range: { color: INK_2, fontSize: 13, marginBottom: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  tiles: { flexDirection: 'row', padding: 16, gap: 8 },
+  tiles: { flexDirection: 'row', gap: 8 },
   tile: { flex: 1 },
   tileLabel: { color: INK_2, fontSize: 13 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: GRID, marginVertical: 12 },
-  delta: { fontSize: 11, color: INK_2, marginTop: 2 },
-  hlRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 7, gap: 12 },
-  hlLabel: { color: INK_2, fontSize: 15 },
-  hlValue: { color: INK, fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  cmpBox: { gap: 14 },
+  cmpNote: { fontSize: 13, color: INK_2 },
+  cmpRow: { gap: 6 },
+  cmpHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  cmpLabel: { fontSize: 15, fontWeight: '600' },
+  cmpChange: { fontSize: 13, fontWeight: '600', color: INK_2 },
+  cmpLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  cmpSpan: { fontSize: 13, color: INK_2, width: 84 },
+  cmpBar: { height: 10, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
+  cmpValue: { fontSize: 14, fontWeight: '600', width: 72, textAlign: 'right' },
+  hlValue: { color: INK, fontSize: 18, fontWeight: '700', marginTop: 4 },
   tileValue: { fontSize: 20, fontWeight: '700', marginTop: 4, color: INK },
   segmentWrap: { marginTop: 8 },
   empty: { textAlign: 'center', color: INK_2, marginTop: 40 },
@@ -441,7 +502,11 @@ const styles = StyleSheet.create({
   subRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 42, paddingRight: 26, minHeight: 36 },
   subName: { color: INK_2, fontSize: 14, flex: 1 },
   subValue: { color: INK_2, fontSize: 14, minWidth: 76, textAlign: 'right' },
-  merchantRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 16 },
+  merchantRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
   merchantLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: C.border },
-  merchantName: { fontSize: 17, color: INK },
+  merchantTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  merchantName: { fontSize: 16, color: INK, flex: 1 },
+  merchantValue: { fontSize: 16, fontWeight: '600' },
+  initial: { width: 34, height: 34, borderRadius: 17, backgroundColor: C.accentBg, alignItems: 'center', justifyContent: 'center' },
+  initialText: { fontSize: 14, fontWeight: '700', color: C.link },
 });

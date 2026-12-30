@@ -173,3 +173,12 @@ export function flowGroups(
   for (const g of groups) g.net = g.income - g.spent;
   return groups;
 }
+
+// The bar the chart opens on: the one with the most spending, or with the most income
+// when nothing was spent. Null when every bar is empty.
+export function biggestGroup(groups: FlowGroup[]): FlowGroup | null {
+  const by: 'spent' | 'income' = groups.some((g) => g.spent > 0) ? 'spent' : 'income';
+  return groups.reduce<FlowGroup | null>(
+    (best, g) => (g[by] > 0 && (best === null || g[by] > best[by]) ? g : best), null,
+  );
+}

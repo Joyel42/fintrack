@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { biggestGroup } from '../src/flowGroups';
 import { biggestDay, rangeFor } from '../src/analytics';
 import { flowGroups, flowMode } from '../src/flowGroups';
 import type { Txn } from '../src/db/db';
@@ -76,5 +77,14 @@ const bd = biggestDay([
 ], 'debit');
 assert.deepEqual(bd, { date: '2026-12-03', total: 130 });
 assert.equal(biggestDay([], 'debit'), null);
+
+// The bar the chart opens on: most spent, else most income, else none.
+{
+  const g = (key: string, spent: number, income: number) =>
+    ({ key, label: key, title: key, spent, income, net: income - spent, future: false });
+  assert.equal(biggestGroup([g('a', 10, 900), g('b', 30, 0), g('c', 30, 5)])?.key, 'b');
+  assert.equal(biggestGroup([g('a', 0, 5), g('b', 0, 9)])?.key, 'b');
+  assert.equal(biggestGroup([g('a', 0, 0)]), null);
+}
 
 console.log('flowGroups tests passed');

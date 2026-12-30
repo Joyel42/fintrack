@@ -4,7 +4,7 @@ import { normalizeMerchant, displayMerchant, rawMerchantName } from '../parser/m
 import { crossed } from '../budgets';
 import type { ImportRow } from '../csvImport';
 import { REPAID_CATEGORY, SplitPerson, splitProblem } from '../split';
-import { LayoutPage, parseLayout, SavedLayout } from '../layout';
+import { LAYOUT_VERSION, LayoutPage, parseLayout, SavedLayout } from '../layout';
 import {
   DEFAULT_ICON_BY_NAME, isIconChoice, pickUnusedIcon, setCategoryColorMap, setCategoryIconMap,
 } from '../categoryIcons';
@@ -1619,7 +1619,7 @@ export async function setLayout(
   }
   await db.runAsync(
     'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
-    `layout2_${page}`, JSON.stringify(layout),
+    `layout2_${page}`, JSON.stringify({ ...layout, version: LAYOUT_VERSION }),
   );
 }
 
