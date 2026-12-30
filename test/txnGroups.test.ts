@@ -24,7 +24,7 @@ assert.equal(dayTitle('2026-11-30', new Date(2026, 11, 1)), 'YESTERDAY');
 const list = [
   txn({ id: 1, amount: 349, occurred_at: '2026-12-10T13:40:00' }),
   txn({ id: 2, amount: 1200, occurred_at: '2026-12-10T11:05:00', is_transfer: 1 }),
-  txn({ id: 3, amount: 500, occurred_at: '2026-12-10T08:55:00', loan_id: 4 }),
+  txn({ id: 3, amount: 500, occurred_at: '2026-12-10T08:55:00', loan_id: 4, loan_payment_id: 1 }),
   txn({ id: 4, amount: 1750, type: 'credit', occurred_at: '2026-12-08T09:00:00' }),
   txn({ id: 5, amount: 20, occurred_at: '2026-12-08T08:00:00' }),
   txn({ id: 6, amount: 5, is_transfer: 1, occurred_at: '2026-12-07T08:00:00' }),

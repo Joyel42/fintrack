@@ -115,7 +115,7 @@ export async function loadSampleData(db: SQLiteDatabase, now: Date = new Date())
       'Meera', 'borrowed', 3000, SAMPLE_NOTE, dateOnly(15), dateOnly(5),
     );
     rows.push(
-      { daysAgo: 22, hour: 20, minute: 10, type: 'debit', amount: 5000, name: 'Anil', category: null, upi: 'anil@okhdfc', loan: { id: lent.lastInsertRowId } },
+      { daysAgo: 22, hour: 20, minute: 10, type: 'debit', amount: 5000, name: 'Anil', category: 'Other', upi: 'anil@okhdfc', loan: { id: lent.lastInsertRowId } },
       { daysAgo: 8, hour: 13, minute: 25, type: 'credit', amount: 2000, name: 'Anil', category: null, upi: 'anil@okhdfc', loan: { id: lent.lastInsertRowId, paymentId: repay.lastInsertRowId } },
       { daysAgo: 15, hour: 17, minute: 0, type: 'credit', amount: 3000, name: 'Meera', category: null, upi: 'meera@ybl', loan: { id: borrowed.lastInsertRowId } },
     );

@@ -3,6 +3,7 @@ import { parseSms, ParsedSms } from '../parser/smsParser';
 import { normalizeMerchant, displayMerchant, rawMerchantName } from '../parser/merchant';
 import { crossed } from '../budgets';
 import type { ImportRow } from '../csvImport';
+import { REPAID_CATEGORY, SplitPerson, splitProblem } from '../split';
 import { LayoutPage, parseLayout, SavedLayout } from '../layout';
 import {
   DEFAULT_ICON_BY_NAME, isIconChoice, pickUnusedIcon, setCategoryColorMap, setCategoryIconMap,
@@ -51,6 +52,7 @@ export interface Txn {
   loan_payment_id: number | null; // set when it is a repayment
   loan_person: string | null;
   loan_direction: 'lent' | 'borrowed' | null;
+  split_share?: number | null; // your part of a split payment (0 = none); null when not split
   raw_text: string | null; // the SMS as received (null for manual entries)
   note: string | null; // free text typed when adding a payment by hand
 }
@@ -74,7 +76,7 @@ const INCOME_SEED: Record<string, string[]> = {
   Refund: [],
   Interest: [],
   'Gift Received': [],
-  'Loan Repaid To Me': [],
+  [REPAID_CATEGORY]: [],
   'Other Income': [],
 };
 
@@ -97,6 +99,10 @@ async function hasColumn(db: SQLiteDatabase, table: string, column: string): Pro
   const cols = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
   return cols.some((c) => c.name === column);
 }
+
+// SQL twin of isCounted (split.ts), for rows that are not transfers: borrowed money and
+// paying it back need no category, money lent and its repayments do.
+const NEEDS_CATEGORY = "(loan_id IS NULL OR (type = 'debit') = (loan_payment_id IS NULL))";
 
 async function seedCategories(db: SQLiteDatabase): Promise<void> {
   const groups: Array<[CategoryKind, Record<string, string[]>]> = [
@@ -313,6 +319,12 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
   if (!(await hasColumn(db, 'transactions', 'loan_payment_id'))) {
     await db.execAsync('ALTER TABLE transactions ADD COLUMN loan_payment_id INTEGER');
   }
+  if (!(await hasColumn(db, 'transactions', 'split_share'))) {
+    await db.execAsync('ALTER TABLE transactions ADD COLUMN split_share REAL');
+  }
+  if (!(await hasColumn(db, 'loans', 'split_txn_id'))) {
+    await db.execAsync('ALTER TABLE loans ADD COLUMN split_txn_id INTEGER');
+  }
 
   if (!(await hasColumn(db, 'merchants', 'credit_category_id'))) {
     await db.execAsync('ALTER TABLE merchants ADD COLUMN credit_category_id INTEGER');
@@ -345,10 +357,18 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
   await unifyMerchants(db);
   await repairUnspecifiedMerges(db);
 
+  // Repayments you received are income: file those without a category.
+  await db.runAsync(
+    `UPDATE transactions SET needs_review = 0,
+       category_id = (SELECT id FROM categories WHERE name = ?)
+     WHERE category_id IS NULL AND type = 'credit' AND loan_payment_id IS NOT NULL`,
+    REPAID_CATEGORY,
+  );
+
   // Anything without a category is waiting for review.
   await db.execAsync(`
     UPDATE transactions SET needs_review = 1
-      WHERE is_transfer = 0 AND category_id IS NULL AND loan_id IS NULL;
+      WHERE is_transfer = 0 AND category_id IS NULL AND ${NEEDS_CATEGORY};
   `);
 }
 
@@ -520,7 +540,8 @@ const TXN_SELECT = `SELECT t.id, t.amount, t.type, t.occurred_at, t.time_assumed
             CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END
               AS category_name,
             t.last4, t.bank, t.channel, t.is_transfer, t.needs_review,
-            t.loan_id, t.loan_payment_id, ln.person AS loan_person, ln.direction AS loan_direction, t.raw_text, t.note
+            t.loan_id, t.loan_payment_id, ln.person AS loan_person, ln.direction AS loan_direction,
+            t.split_share, t.raw_text, t.note
      FROM transactions t
      LEFT JOIN loans ln ON ln.id = t.loan_id
      LEFT JOIN merchants m ON m.key = t.merchant_key
@@ -532,7 +553,7 @@ export async function listTransactions(
 ): Promise<Txn[]> {
   return db.getAllAsync<Txn>(
     `${TXN_SELECT}
-     ${reviewOnly ? 'WHERE t.needs_review = 1 AND t.loan_id IS NULL' : ''}
+     ${reviewOnly ? `WHERE t.needs_review = 1 AND ${NEEDS_CATEGORY}` : ''}
      ORDER BY t.occurred_at DESC LIMIT ${Math.max(1, Math.floor(limit))}`,
   );
 }
@@ -808,7 +829,8 @@ export async function listMerchantSummaries(db: SQLiteDatabase): Promise<Merchan
 
 export async function reviewCount(db: SQLiteDatabase): Promise<number> {
   const r = await db.getFirstAsync<{ n: number }>(
-    'SELECT COUNT(*) AS n FROM transactions WHERE needs_review = 1 AND loan_id IS NULL',
+    `SELECT COUNT(*) AS n FROM transactions
+     WHERE needs_review = 1 AND ${NEEDS_CATEGORY}`,
   );
   return r?.n ?? 0;
 }
@@ -1001,7 +1023,7 @@ export async function checkBudgets(db: SQLiteDatabase, txnId: number): Promise<B
   if (overall) {
     const r = await db.getFirstAsync<{ s: number | null }>(
       `SELECT SUM(amount) AS s FROM transactions
-       WHERE type = 'debit' AND is_transfer = 0 AND loan_id IS NULL
+       WHERE type = 'debit' AND is_transfer = 0 AND loan_payment_id IS NULL
          AND substr(occurred_at, 1, 7) = ?`, month,
     );
     consider('Overall', overall, r?.s ?? 0);
@@ -1021,7 +1043,7 @@ export async function checkBudgets(db: SQLiteDatabase, txnId: number): Promise<B
       if (!c || !c.monthly_limit) continue;
       const r = await db.getFirstAsync<{ s: number | null }>(
         `SELECT SUM(amount) AS s FROM transactions
-         WHERE type = 'debit' AND is_transfer = 0 AND loan_id IS NULL
+         WHERE type = 'debit' AND is_transfer = 0 AND loan_payment_id IS NULL
            AND substr(occurred_at, 1, 7) = ?
            AND category_id IN (SELECT id FROM categories WHERE id = ? OR parent_id = ?)`,
         month, c.id, c.id,
@@ -1042,17 +1064,37 @@ export interface Loan {
   note: string | null;
   created_at: string;
   due_date: string | null; // when it was promised back (optional)
+  split_txn_id: number | null; // the payment this share came from, when it was split
   paid: number;
   outstanding: number;
+  // The payment that created this entry (null when it was added by hand).
+  origin_txn_id: number | null;
+  origin_key: string | null;
+  origin_type: 'debit' | 'credit' | null;
+  origin_at: string | null;
+  origin_amount: number | null;
+  origin_name: string | null;
+  origin_note: string | null;
 }
 
 export async function listLoans(db: SQLiteDatabase): Promise<Loan[]> {
   const rows = await db.getAllAsync<Omit<Loan, 'outstanding'>>(
     `SELECT l.id, l.person, l.direction, l.amount, l.note, l.created_at, l.due_date,
-            COALESCE((SELECT SUM(p.amount) FROM loan_payments p WHERE p.loan_id = l.id), 0) AS paid
-     FROM loans l ORDER BY l.created_at DESC, l.id DESC`,
+            l.split_txn_id,
+            COALESCE((SELECT SUM(p.amount) FROM loan_payments p WHERE p.loan_id = l.id), 0) AS paid,
+            o.id AS origin_txn_id, o.merchant_key AS origin_key, o.type AS origin_type,
+            o.occurred_at AS origin_at, o.amount AS origin_amount, o.note AS origin_note,
+            COALESCE(m.label, o.counterparty, m.name) AS origin_name
+     FROM loans l
+     LEFT JOIN transactions o ON o.id = COALESCE(l.split_txn_id,
+       (SELECT MIN(t.id) FROM transactions t WHERE t.loan_id = l.id AND t.loan_payment_id IS NULL))
+     LEFT JOIN merchants m ON m.key = o.merchant_key
+     ORDER BY l.created_at DESC, l.id DESC`,
   );
-  return rows.map((r) => ({ ...r, outstanding: Math.max(0, r.amount - r.paid) }));
+  // Rounded to paise, so shares like 33.33 settle to exactly 0.
+  return rows.map((r) => ({
+    ...r, outstanding: Math.max(0, Math.round((r.amount - r.paid) * 100) / 100),
+  }));
 }
 
 export async function addLoan(
@@ -1072,6 +1114,15 @@ export async function setLoanDueDate(
   db: SQLiteDatabase, loanId: number, dueDate: string | null,
 ): Promise<void> {
   await db.runAsync('UPDATE loans SET due_date = ? WHERE id = ?', dueDate, loanId);
+}
+
+// Changes what an entry was for. The shares of one split payment have the same note.
+export async function setLoanNote(db: SQLiteDatabase, loanId: number, note: string): Promise<void> {
+  await db.runAsync(
+    `UPDATE loans SET note = ? WHERE id = ?
+       OR split_txn_id = (SELECT split_txn_id FROM loans WHERE id = ?)`,
+    note.trim() || null, loanId, loanId,
+  );
 }
 
 // Open (not fully repaid) entries in one direction: the choices for "repayment received".
@@ -1100,19 +1151,41 @@ export async function settleLoan(db: SQLiteDatabase, loanId: number): Promise<vo
   if (loan) await addLoanPayment(db, loanId, loan.outstanding);
 }
 
+// Deleting one person's share of a split adds it to your own share of that payment.
 export async function deleteLoan(db: SQLiteDatabase, loanId: number): Promise<void> {
+  const loan = await db.getFirstAsync<{ amount: number; split_txn_id: number | null }>(
+    'SELECT amount, split_txn_id FROM loans WHERE id = ?', loanId,
+  );
+  if (!loan) return;
   await db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM loan_payments WHERE loan_id = ?', loanId);
     await db.runAsync('DELETE FROM loans WHERE id = ?', loanId);
     await releaseLoanTxns(db, 'loan_id = ?', loanId);
+    if (loan.split_txn_id === null) return;
+    const others = await db.getFirstAsync('SELECT 1 FROM loans WHERE split_txn_id = ?', loan.split_txn_id);
+    if (others) {
+      await db.runAsync(
+        'UPDATE transactions SET split_share = ROUND(split_share + ?, 2) WHERE id = ?',
+        loan.amount, loan.split_txn_id,
+      );
+    } else {
+      // With nobody left to pay you back it is an ordinary payment again.
+      await releaseLoanTxns(db, 'id = ?', loan.split_txn_id);
+    }
   });
 }
 
 // Transactions that were tied to a deleted entry go back to being ordinary payments (and to
 // To review when they have no category).
 async function releaseLoanTxns(db: SQLiteDatabase, where: string, arg: number): Promise<void> {
+  // No longer a repayment, so not filed as one.
   await db.runAsync(
-    `UPDATE transactions SET loan_id = NULL, loan_payment_id = NULL,
+    `UPDATE transactions SET category_id = NULL WHERE ${where} AND loan_payment_id IS NOT NULL
+       AND category_id = (SELECT id FROM categories WHERE name = ?)`,
+    arg, REPAID_CATEGORY,
+  );
+  await db.runAsync(
+    `UPDATE transactions SET loan_id = NULL, loan_payment_id = NULL, split_share = NULL,
        needs_review = CASE WHEN category_id IS NULL AND is_transfer = 0 THEN 1 ELSE 0 END
      WHERE ${where}`,
     arg,
@@ -1123,8 +1196,9 @@ export type LoanLink =
   | { kind: 'new'; direction: 'lent' | 'borrowed'; person: string; dueDate: string | null; note: string }
   | { kind: 'payment'; loanId: number };
 
-// Marks a transaction as lent / borrowed money, or as a repayment on an entry. It stops
-// counting as spending or income (a loan is not an expense) and is not needed in To review.
+// Marks a transaction as lent / borrowed money, or as a repayment on an entry. Money lent is
+// still spending and keeps its category; a repayment you receive is income. Borrowed money and
+// paying it back are neither, and are not needed in To review.
 // Lent money goes out (debit); borrowed money comes in (credit). A repayment of a lent entry
 // comes in (credit); a repayment of a borrowed entry goes out (debit).
 export async function linkTxnToLoan(
@@ -1132,9 +1206,10 @@ export async function linkTxnToLoan(
 ): Promise<'ok' | 'missing' | 'already' | 'wrong-direction' | 'too-much' | 'bad-input'> {
   const t = await db.getFirstAsync<{
     amount: number; type: 'debit' | 'credit'; occurred_at: string; loan_id: number | null;
-  }>('SELECT amount, type, occurred_at, loan_id FROM transactions WHERE id = ?', txnId);
+    split_share: number | null;
+  }>('SELECT amount, type, occurred_at, loan_id, split_share FROM transactions WHERE id = ?', txnId);
   if (!t) return 'missing';
-  if (t.loan_id !== null) return 'already';
+  if (t.loan_id !== null || t.split_share !== null) return 'already';
   const day = t.occurred_at.slice(0, 10);
   let result: 'ok' | 'wrong-direction' | 'too-much' | 'bad-input' = 'ok';
   await db.withTransactionAsync(async () => {
@@ -1148,7 +1223,8 @@ export async function linkTxnToLoan(
         person, link.direction, t.amount, link.note.trim() || null, day, link.dueDate,
       );
       await db.runAsync(
-        'UPDATE transactions SET loan_id = ?, loan_payment_id = NULL, needs_review = 0 WHERE id = ?',
+        `UPDATE transactions SET loan_id = ?, loan_payment_id = NULL,
+           needs_review = CASE WHEN type = 'debit' THEN needs_review ELSE 0 END WHERE id = ?`,
         res.lastInsertRowId, txnId,
       );
       return;
@@ -1164,8 +1240,59 @@ export async function linkTxnToLoan(
       'UPDATE transactions SET loan_id = ?, loan_payment_id = ?, needs_review = 0 WHERE id = ?',
       loan.id, pay.lastInsertRowId, txnId,
     );
+    if (loan.direction === 'lent') {
+      await db.runAsync(
+        `UPDATE transactions SET category_id = (SELECT id FROM categories WHERE name = ?)
+         WHERE id = ? AND category_id IS NULL`,
+        REPAID_CATEGORY, txnId,
+      );
+    }
   });
   return result;
+}
+
+// Splits a payment you made: each person's share becomes a lent entry. The full payment is
+// still spending and keeps its category; `myShare` is 0 when you paid just for others.
+export async function splitTxn(
+  db: SQLiteDatabase, txnId: number,
+  split: { people: SplitPerson[]; myShare: number; dueDate: string | null; note: string },
+): Promise<'ok' | 'missing' | 'already' | 'wrong-direction' | 'bad-input'> {
+  const t = await db.getFirstAsync<{
+    amount: number; type: 'debit' | 'credit'; occurred_at: string; loan_id: number | null;
+    split_share: number | null;
+  }>('SELECT amount, type, occurred_at, loan_id, split_share FROM transactions WHERE id = ?', txnId);
+  if (!t) return 'missing';
+  if (t.loan_id !== null || t.split_share !== null) return 'already';
+  if (t.type !== 'debit') return 'wrong-direction';
+  if (splitProblem(t.amount, split.people, split.myShare)) return 'bad-input';
+  await db.withTransactionAsync(async () => {
+    for (const p of split.people) {
+      await db.runAsync(
+        `INSERT INTO loans (person, direction, amount, note, created_at, due_date, split_txn_id)
+         VALUES (?, 'lent', ?, ?, ?, ?, ?)`,
+        p.person.trim(), p.amount, split.note.trim() || null, t.occurred_at.slice(0, 10),
+        split.dueDate, txnId,
+      );
+    }
+    await db.runAsync('UPDATE transactions SET split_share = ? WHERE id = ?', split.myShare, txnId);
+  });
+  return 'ok';
+}
+
+// Undo for a split: removes everyone's share, unless someone has already paid some back.
+export async function undoSplit(
+  db: SQLiteDatabase, txnId: number,
+): Promise<'ok' | 'has-payments'> {
+  const n = await db.getFirstAsync<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM loan_payments
+     WHERE loan_id IN (SELECT id FROM loans WHERE split_txn_id = ?)`, txnId,
+  );
+  if ((n?.n ?? 0) > 0) return 'has-payments';
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM loans WHERE split_txn_id = ?', txnId);
+    await releaseLoanTxns(db, 'id = ?', txnId);
+  });
+  return 'ok';
 }
 
 // Undo: a repayment is removed from its entry; an entry this transaction created is deleted
@@ -1212,7 +1339,7 @@ export async function listCards(db: SQLiteDatabase, month: string): Promise<Card
     `SELECT c.bank, c.last4, ci.available, ci.available_at, ci.credit_limit,
             COALESCE((SELECT SUM(t.amount) FROM transactions t
                       WHERE t.bank = c.bank AND t.last4 = c.last4 AND t.channel = 'card'
-                        AND t.type = 'debit' AND t.is_transfer = 0 AND t.loan_id IS NULL
+                        AND t.type = 'debit' AND t.is_transfer = 0 AND t.loan_payment_id IS NULL
                         AND substr(t.occurred_at, 1, 7) = ?), 0) AS month_spend,
             (SELECT p.amount FROM transactions p WHERE p.bank = c.bank AND p.last4 = c.last4
                AND p.is_transfer = 1 ORDER BY p.occurred_at DESC LIMIT 1) AS last_payment,

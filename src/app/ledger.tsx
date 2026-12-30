@@ -1,25 +1,31 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import { Ionicons } from '@expo/vector-icons';
 import {
-  addLoan, addLoanPayment, deleteLoan, ignoreClosed, listLoans, Loan, setLoanDueDate, settleLoan,
+  addLoan, addLoanPayment, deleteLoan, ignoreClosed, listLoans, Loan, setLoanDueDate, setLoanNote,
+  settleLoan,
 } from '../db/db';
 import { toDateStr } from '../analytics';
 import { DateField } from '../components/DateField';
 import { LoanOverview } from '../components/LoanOverview';
-import { dueText, loanStats } from '../loanStats';
-import { inr } from '../format';
+import { SplitsCard } from '../components/SplitsCard';
+import { loanPurpose, splitGroups } from '../split';
+import { dueText, loanStats, shortDate } from '../loanStats';
+import { formatWhen, inr } from '../format';
+import { PALETTE } from '../categoryIcons';
 import { C, Text, TextInput } from '../theme';
 import {
-  animateLayout, Button, Card, FadeIn, ListRow, ProgressBar, RADIUS, Segmented, SectionTitle,
-  SPACE,
+  animateLayout, Button, Card, FadeIn, ListRow, PressableScale, ProgressBar, RADIUS, Segmented,
+  SectionTitle, SPACE,
 } from '../ui';
 
 const DIRECTIONS = [['lent', 'I lent'], ['borrowed', 'I borrowed']] as const;
 
 export default function Ledger() {
   const db = useSQLiteContext();
+  const router = useRouter();
   const [loans, setLoans] = useState<Loan[]>([]);
   const [person, setPerson] = useState('');
   const [amount, setAmount] = useState('');
@@ -27,6 +33,7 @@ export default function Ledger() {
   const [direction, setDirection] = useState<'lent' | 'borrowed'>('lent');
   const [open, setOpen] = useState<number | null>(null);
   const [repay, setRepay] = useState('');
+  const [purpose, setPurpose] = useState('');
   const [promised, setPromised] = useState<string | null>(null);
   const today = toDateStr(new Date());
 
@@ -43,6 +50,7 @@ export default function Ledger() {
   const owedToMe = loans.filter((l) => l.direction === 'lent').reduce((s, l) => s + l.outstanding, 0);
   const iOwe = loans.filter((l) => l.direction === 'borrowed').reduce((s, l) => s + l.outstanding, 0);
 
+  const splits = useMemo(() => splitGroups(loans), [loans]);
   const stats = useMemo(() => loanStats(loans, today), [loans, today]);
 
   // Net per person across all their open loans (positive = they owe you).
@@ -76,8 +84,32 @@ export default function Ledger() {
     load();
   }
 
+  async function settle(l: Loan) {
+    await settleLoan(db, l.id);
+    animateLayout();
+    load();
+  }
+
+  function confirmPaid(l: Loan) {
+    Alert.alert(
+      `${l.person} paid you ${inr(l.outstanding)}?`,
+      'If the money is already in Transactions, open that payment and choose They repaid instead, so the two are linked.',
+      [{ text: 'Cancel', style: 'cancel' }, { text: 'Mark paid', onPress: () => settle(l) }],
+    );
+  }
+
+  function openPayment(l: Loan) {
+    if (!l.origin_key || !l.origin_txn_id) return;
+    router.push({
+      pathname: '/categorize',
+      params: { key: l.origin_key, type: l.origin_type ?? 'debit', txn: String(l.origin_txn_id) },
+    });
+  }
+
   function confirmDelete(l: Loan) {
-    Alert.alert('Delete this entry?', `${l.person} · ${inr(l.amount)}. This can't be undone.`, [
+    const effect = l.split_txn_id !== null && l.origin_txn_id !== null
+      ? ' Their share is added to yours.' : '';
+    Alert.alert('Delete this entry?', `${l.person} · ${inr(l.amount)}.${effect} This can't be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
@@ -139,6 +171,13 @@ export default function Ledger() {
         </FadeIn>
       ) : null}
 
+      {splits.length > 0 ? (
+        <FadeIn index={2}>
+          <SectionTitle>Splits</SectionTitle>
+          <SplitsCard groups={splits} onSettle={confirmPaid} onOpenPayment={openPayment} />
+        </FadeIn>
+      ) : null}
+
       <FadeIn index={3}>
         <SectionTitle>Add</SectionTitle>
         <Card style={styles.form}>
@@ -160,7 +199,7 @@ export default function Ledger() {
             />
           </View>
           <TextInput
-            style={styles.input} placeholder="Note (optional)" value={note} onChangeText={setNote}
+            style={styles.input} placeholder="What was it for? (optional)" value={note} onChangeText={setNote}
           />
           <DateField label="Promised by" value={promised} onChange={setPromised} />
           <Button title="Add" onPress={add} />
@@ -175,13 +214,16 @@ export default function Ledger() {
             const settled = l.outstanding === 0;
             const isOpen = open === l.id;
             const lent = l.direction === 'lent';
+            const reason = loanPurpose(l);
+            const verb = l.split_txn_id !== null ? 'Split, their share' : lent ? 'You lent' : 'You borrowed';
             const subtitle =
-              `${lent ? 'You lent' : 'You borrowed'} ${inr(l.amount)} on ${l.created_at}` +
-              `${l.paid > 0 && !settled ? ` · repaid ${inr(l.paid)}` : ''}` +
-              `${l.note ? ` · ${l.note}` : ''}`;
+              `${reason ? `For ${reason}\n` : ''}${verb} ${inr(l.amount)} on ${shortDate(l.created_at)}` +
+              `${l.paid > 0 && !settled ? ` · repaid ${inr(l.paid)}` : ''}`;
             return (
               <FadeIn key={l.id} index={i}>
                 <ListRow
+                  icon={l.split_txn_id !== null ? 'people' : lent ? 'arrow-up' : 'arrow-down'}
+                  iconColor={l.split_txn_id !== null ? PALETTE.orange : lent ? PALETTE.blue : PALETTE.grey}
                   title={`${l.person}${settled ? '  ✓ settled' : ''}`}
                   subtitle={subtitle}
                   last={i === sorted.length - 1 && !isOpen}
@@ -194,6 +236,7 @@ export default function Ledger() {
                     animateLayout();
                     setOpen(isOpen ? null : l.id);
                     setRepay('');
+                    setPurpose(l.note ?? '');
                   }}
                 />
                 {(() => {
@@ -211,6 +254,36 @@ export default function Ledger() {
                 ) : null}
                 {isOpen ? (
                   <View style={styles.panel}>
+                    {l.origin_key && l.origin_at ? (
+                      <PressableScale onPress={() => openPayment(l)} label="View the original payment">
+                        <View style={styles.origin}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.originTitle}>View payment</Text>
+                            <Text style={styles.originText}>
+                              {[l.origin_name, inr(l.origin_amount ?? l.amount), formatWhen(l.origin_at)]
+                                .filter(Boolean).join(' · ')}
+                            </Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={18} color={C.faint as string} />
+                        </View>
+                      </PressableScale>
+                    ) : <Text style={styles.originText}>Added by hand, so there is no payment to open.</Text>}
+                    <View style={[styles.row, { alignItems: 'center' }]}>
+                      <TextInput
+                        style={[styles.input, { flex: 1 }]} placeholder="What was it for?"
+                        value={purpose} onChangeText={setPurpose}
+                      />
+                      {purpose.trim() !== (l.note ?? '') ? (
+                        <Button
+                          title="Save" variant="secondary"
+                          onPress={async () => {
+                            await setLoanNote(db, l.id, purpose);
+                            animateLayout();
+                            load();
+                          }}
+                        />
+                      ) : null}
+                    </View>
                     {!settled ? (
                       <>
                         <DateField
@@ -228,11 +301,7 @@ export default function Ledger() {
                           <Button title="Record" style={{ flex: 1 }} onPress={() => record(l)} />
                           <Button
                             title="Settle all" variant="secondary" style={{ flex: 1 }}
-                            onPress={async () => {
-                              await settleLoan(db, l.id);
-                              animateLayout();
-                              load();
-                            }}
+                            onPress={() => settle(l)}
                           />
                         </View>
                       </>
@@ -265,5 +334,11 @@ const styles = StyleSheet.create({
   dueLine: { paddingHorizontal: SPACE.lg, paddingBottom: SPACE.sm, backgroundColor: C.card },
   progress: { paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md, backgroundColor: C.card },
   panel: { padding: SPACE.lg, gap: SPACE.sm, backgroundColor: C.card },
+  origin: {
+    flexDirection: 'row', alignItems: 'center', gap: SPACE.sm,
+    backgroundColor: C.tint, borderRadius: RADIUS.md, padding: SPACE.md,
+  },
+  originTitle: { fontSize: 16, color: C.link },
+  originText: { fontSize: 13, color: C.muted },
   empty: { color: C.muted, marginLeft: SPACE.lg },
 });

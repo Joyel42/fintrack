@@ -1,10 +1,12 @@
 import type { Category, Txn } from './db/db';
 import { accountKey } from './analytics';
+import { isCounted, isLent } from './split';
 import { accountLabel, formatWhen, inr } from './format';
 
 export interface TxnFilter {
   categoryIds: number[]; // a parent category also matches all its sub-categories
   uncategorised: boolean;
+  lent: boolean; // only payments with the Lent tag, on top of any category picked
   merchantKeys: string[];
   accountKeys: string[]; // accountKey() values: bank|last4|card or acct
   // Optional date-and-time window, local "YYYY-MM-DDTHH:mm:ss" (the same shape as occurred_at).
@@ -13,11 +15,11 @@ export interface TxnFilter {
 }
 
 export const EMPTY_FILTER: TxnFilter = {
-  categoryIds: [], uncategorised: false, merchantKeys: [], accountKeys: [], from: null, to: null,
+  categoryIds: [], uncategorised: false, lent: false, merchantKeys: [], accountKeys: [], from: null, to: null,
 };
 
 export function filterCount(f: TxnFilter): number {
-  return f.categoryIds.length + (f.uncategorised ? 1 : 0) + f.merchantKeys.length
+  return f.categoryIds.length + (f.uncategorised ? 1 : 0) + (f.lent ? 1 : 0) + f.merchantKeys.length
     + f.accountKeys.length + (f.from ? 1 : 0) + (f.to ? 1 : 0);
 }
 
@@ -39,9 +41,10 @@ export function matchesFilter(t: Txn, f: TxnFilter, cats: Category[]): boolean {
       });
     }
     const byCategory = t.category_id !== null && allowed.has(t.category_id);
-    const byNone = f.uncategorised && t.category_id === null && !t.is_transfer && !t.loan_id;
+    const byNone = f.uncategorised && t.category_id === null && isCounted(t);
     if (!byCategory && !byNone) return false;
   }
+  if (f.lent && !isLent(t)) return false;
   if (f.from && t.occurred_at < f.from) return false;
   if (f.to && t.occurred_at > f.to) return false;
   if (f.accountKeys.length > 0 && !f.accountKeys.includes(accountKey(t))) return false;
@@ -60,6 +63,7 @@ export function matchesSearch(t: Txn, query: string): boolean {
   const amount = t.amount;
   const haystack = [
     t.merchant_name, t.sms_name, t.label, t.note, t.category_name, t.is_transfer ? 'transfer' : '',
+    isLent(t) ? 'lent' : '', t.split_share != null ? 'split' : '',
     accountLabel(t.bank, t.channel, t.last4), t.bank, t.channel, t.last4,
     formatWhen(t.occurred_at, false),
     t.type === 'credit' ? 'credit credited received' : 'debit debited paid spent',

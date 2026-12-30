@@ -1,5 +1,6 @@
 // Budget maths. Pure functions (types only imported), tested in test/budgets.test.ts.
 import type { Category, Txn } from './db/db';
+import { isCounted } from './split';
 
 export type BudgetStatus = 'ok' | 'warn' | 'over';
 
@@ -34,7 +35,7 @@ export interface BudgetLine {
 export function budgetLines(
   monthTxns: Txn[], cats: Category[], overall: number | null,
 ): BudgetLine[] {
-  const debits = monthTxns.filter((t) => t.type === 'debit' && !t.is_transfer && !t.loan_id);
+  const debits = monthTxns.filter((t) => t.type === 'debit' && isCounted(t));
   const sum = (ids: Set<number> | null) =>
     debits
       .filter((t) => ids === null || (t.category_id !== null && ids.has(t.category_id)))
@@ -72,7 +73,7 @@ export function spentByCategory(txns: Txn[], cats: Category[]): Map<number, numb
   const out = new Map<number, number>();
   const add = (id: number, amount: number) => out.set(id, (out.get(id) ?? 0) + amount);
   for (const t of txns) {
-    if (t.type !== 'debit' || t.is_transfer || t.loan_id || t.category_id === null) continue;
+    if (t.type !== 'debit' || !isCounted(t) || t.category_id === null) continue;
     add(t.category_id, t.amount);
     const parent = parentOf.get(t.category_id);
     if (parent !== null && parent !== undefined) add(parent, t.amount);

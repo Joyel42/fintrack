@@ -1,4 +1,5 @@
 import type { Txn } from './db/db';
+import { isCounted } from './split';
 
 // Pure helpers for the Transactions list: grouping by day, day totals, month choices.
 
@@ -32,15 +33,10 @@ export function dayTitle(key: string, today: Date): string {
   return `${weekday}, ${d} ${MONTHS[m - 1]}`;
 }
 
-// Same rule as analytics.ts: transfers and loan payments are not spending or income.
-export function isCounted(t: Pick<Txn, 'is_transfer' | 'loan_id'>): boolean {
-  return !t.is_transfer && !t.loan_id;
-}
-
 export function netTotal(txns: Txn[]): number | null {
   const counted = txns.filter(isCounted);
   if (counted.length === 0) return null;
-  const sum = counted.reduce((s, t) => s + (t.type === 'credit' ? t.amount : -t.amount), 0);
+  const sum = counted.reduce((s, t) => s + (t.type === 'credit' ? 1 : -1) * t.amount, 0);
   return Math.round(sum * 100) / 100;
 }
 

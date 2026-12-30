@@ -8,7 +8,7 @@ import { usePullRefresh } from '../../sync';
 import { usePullToRefresh } from '../../components/PullRefresh';
 import { HeaderButton, ScreenHeader } from '../../components/ScreenHeader';
 import { TAB_SPACE } from '../../components/TabBar';
-import { loanTag } from '../../loanStats';
+import { loanCategoryText, loanTag } from '../../loanStats';
 import {
   Category, ignoreClosed, listCategories, listMerchantSummaries, listTransactions, MerchantSummary, Txn,
 } from '../../db/db';
@@ -20,6 +20,7 @@ import { accountLabel, inr } from '../../format';
 import { matchesType, TypeFilter, TypeFilterValue } from '../../components/TypeFilter';
 import { accountKey, summarise } from '../../analytics';
 import { groupByDay, timeOf } from '../../txnGroups';
+import { isCounted } from '../../split';
 import type { DayGroup } from '../../txnGroups';
 import { C, Text, TextInput } from '../../theme';
 import {
@@ -30,8 +31,9 @@ function TxnRow(
   { item, last, onPress }: { item: Txn; last: boolean; onPress?: () => void },
 ) {
   const account = accountLabel(item.bank, item.channel, item.last4) ?? 'Manual entry';
-  const uncategorised = !item.category_name && !item.is_transfer && !item.loan_id;
-  const category = loanTag(item) ?? (item.is_transfer ? 'Transfer' : item.category_name ?? 'Uncategorized');
+  const uncategorised = !item.category_name && isCounted(item);
+  const category = loanTag(item) ? loanCategoryText(item)
+    : item.is_transfer ? 'Transfer' : item.category_name ?? 'Uncategorized';
   const time = timeOf(item.occurred_at, !!item.time_assumed);
   const subtitle = [category, time, account].filter(Boolean).join(' · ');
   const credit = item.type === 'credit';

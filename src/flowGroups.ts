@@ -1,6 +1,7 @@
 // Groups spend and income into the bars of the Insights "Spend vs income" chart.
 // Pure (types only from the DB layer) so it runs under tsx in test/flowGroups.test.ts.
 import type { Txn } from './db/db';
+import { isCounted } from './split';
 import { addDays, DateRange, daysBetween, Preset } from './analytics';
 
 export type FlowMode = 'hour' | 'day' | 'week' | 'month';
@@ -161,7 +162,7 @@ export function flowGroups(
   }));
   const index = new Map(groups.map((g) => [g.key, g]));
   for (const t of txns) {
-    if (t.is_transfer || t.loan_id) continue;
+    if (!isCounted(t)) continue;
     const day = t.occurred_at.slice(0, 10);
     if (day < range.from || day > range.to) continue;
     const g = index.get(keyOf(t, mode, preset, range));

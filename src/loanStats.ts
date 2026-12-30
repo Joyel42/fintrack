@@ -94,10 +94,21 @@ export function loanStats(loans: LoanLike[], today: string): LoanStats {
   return { lent, borrowed, people, nextDue };
 }
 
+// Category with the tag on top of it, for a payment row: "Food · Lent". Borrowed
+// money needs no category, so it shows just its tag when it has none.
+export function loanCategoryText(t: Parameters<typeof loanTag>[0] & { category_name: string | null }): string | null {
+  const tag = loanTag(t);
+  if (!tag) return t.category_name;
+  if (!t.category_name) return tag === 'Lent' ? `Uncategorized · ${tag}` : tag;
+  return `${t.category_name} · ${tag}`;
+}
+
 // Short tag for a transaction tied to a lend / borrow entry, or null when it is not.
 export function loanTag(t: {
   loan_id: number | null; loan_payment_id: number | null; loan_direction: 'lent' | 'borrowed' | null;
+  split_share?: number | null;
 }): string | null {
+  if (t.split_share != null) return 'Lent'; // a split is money lent to several people
   if (!t.loan_id) return null;
   if (t.loan_payment_id) return t.loan_direction === 'lent' ? 'Repayment received' : 'Repayment made';
   return t.loan_direction === 'lent' ? 'Lent' : 'Borrowed';

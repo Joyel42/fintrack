@@ -10,6 +10,7 @@ import {
 import { BudgetLine, budgetLines, checkLimit, pace, spentByCategory, suggestLimit } from '../budgets';
 import { addDays, inRange, rangeFor, toDateStr } from '../analytics';
 import { inr } from '../format';
+import { isCounted } from '../split';
 import { ensureNotificationPermission } from '../notify';
 import { C, Text, TextInput } from '../theme';
 import {
@@ -56,7 +57,7 @@ const EMPTY: History = {
   thisMonth: new Map(), lastMonth: new Map(), avg3: new Map(), totalThis: 0, totalLast: 0, totalAvg3: 0,
 };
 
-const counted = (t: Txn) => t.type === 'debit' && !t.is_transfer && !t.loan_id;
+const counted = (t: Txn) => t.type === 'debit' && isCounted(t);
 const total = (txns: Txn[]) => txns.filter(counted).reduce((s, t) => s + t.amount, 0);
 
 function leftText(l: BudgetLine): string {

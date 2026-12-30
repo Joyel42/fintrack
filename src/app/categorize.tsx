@@ -12,6 +12,7 @@ import { LoanLinkCard } from '../components/LoanLinkCard';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { Ionicons } from '@expo/vector-icons';
 import { PALETTE } from '../categoryIcons';
+import { isCounted } from '../split';
 import { C, Text, TextInput } from '../theme';
 import {
   animateLayout, Button, Card, FadeIn, ListRow, PressableScale, SectionTitle, SPACE,
@@ -207,11 +208,16 @@ export default function Categorize() {
   // Opened from a transaction: only choose its category. Select one, tap it again
   // to deselect, or clear the selection; either way it goes back to To review.
   if (txnId !== null) {
+    // Borrowed money, and paying it back, is not spending or income: no category needed.
+    const noCategory = !!txnInfo?.loan_id && !isCounted(txnInfo);
     return (
       <ScrollView
         style={{ backgroundColor: C.bg }}
         contentContainerStyle={styles.container}
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
       >
         {txnInfo ? (
           <>
@@ -243,7 +249,7 @@ export default function Categorize() {
                     right={<Text style={styles.value} numberOfLines={1}>{txnInfo.sms_name}</Text>}
                   />
                 ) : null}
-                {txnInfo.loan_id ? null : (
+                {noCategory ? null : (
                   <ListRow
                     icon="folder" iconColor={PALETTE.blue} title="Category"
                     right={
@@ -282,7 +288,7 @@ export default function Categorize() {
               ) : null}
             </FadeIn>
 
-            {txnInfo.loan_id ? null : (pickerOpen || txnCat === null || deselected) ? (
+            {noCategory ? null : (pickerOpen || txnCat === null || deselected) ? (
               <FadeIn index={2}>
                 <SectionTitle>Pick a category</SectionTitle>
                 <Card style={styles.pad}>
@@ -333,19 +339,19 @@ export default function Categorize() {
 
             {/* Optional and low-key: a plain text row, opened only when wanted. */}
             <FadeIn index={4}>
-              {loanOpen || txnInfo.loan_id ? (
+              {loanOpen || txnInfo.loan_id || txnInfo.split_share != null ? (
                 <Card style={{ marginTop: SPACE.lg }}>
                   <LoanLinkCard txn={txnInfo} onChanged={() => { load().catch(ignoreClosed); }} />
                 </Card>
               ) : (
                 <PressableScale
                   onPress={() => { animateLayout(); setLoanOpen(true); }}
-                  label="Mark as lent or borrowed, optional"
+                  label="Mark as lent, split or borrowed, optional"
                 >
                   <View style={styles.optionalRow}>
                     <Ionicons name="swap-horizontal" size={16} color={C.muted as string} />
                     <Text style={styles.optionalText}>
-                      {txnInfo.type === 'debit' ? 'Lent this money?' : 'Borrowed this money?'}
+                      {txnInfo.type === 'debit' ? 'Lent or split this?' : 'Borrowed or got repaid?'}
                       {' '}Mark it (optional)
                     </Text>
                   </View>

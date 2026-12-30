@@ -2,6 +2,7 @@
 // breakdown, per-day / per-month buckets and top merchants. No React or DB
 // imports (types only), so they run under tsx in test/analytics.test.ts.
 import type { Category, Txn } from './db/db';
+import { isCounted } from './split';
 
 export interface DateRange {
   from: string; // inclusive, "YYYY-MM-DD"
@@ -73,8 +74,8 @@ export function inRange(t: Txn, r: DateRange): boolean {
 }
 
 // Card bill payments move money between your own accounts: not spend or income.
-// Lent / borrowed money and its repayments are not spending or income.
-const counted = (t: Txn): boolean => !t.is_transfer && !t.loan_id;
+// Money lent or split is spending and its repayments are income; borrowed money is neither.
+const counted = isCounted;
 
 export interface Summary {
   spent: number;

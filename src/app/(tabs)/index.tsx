@@ -9,7 +9,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useDataVersion } from '../../dataVersion';
 import { RefreshResult, useManualSync, usePullRefresh } from '../../sync';
-import { daysUntil, loanStats, loanTag } from '../../loanStats';
+import { daysUntil, loanCategoryText, loanStats } from '../../loanStats';
 import {
   CardRow, Category, getLayout, getOverallBudget, ignoreClosed, listCards, listCategories,
   listLoans, listTransactions, Loan, Txn,
@@ -20,6 +20,7 @@ import {
   accountKey, byCategory, inRange, rangeFor, summarise, toDateStr,
 } from '../../analytics';
 import { accountLabel, formatWhen, inr } from '../../format';
+import { isCounted } from '../../split';
 import { Ring } from '../../components/Ring';
 import { usePullToRefresh } from '../../components/PullRefresh';
 import { SyncButton } from '../../components/SyncButton';
@@ -99,10 +100,10 @@ function RecentRow(
   { t, last, onPress }: { t: Txn; last: boolean; onPress?: () => void },
 ) {
   const credit = t.type === 'credit';
-  const uncategorized = t.category_id === null && !t.is_transfer && !t.loan_id;
+  const uncategorized = t.category_id === null && isCounted(t);
   const subtitle = uncategorized
-    ? 'Uncategorized'
-    : [loanTag(t), t.category_name, formatWhen(t.occurred_at, !!t.time_assumed)]
+    ? loanCategoryText(t) ?? 'Uncategorized'
+    : [loanCategoryText(t), formatWhen(t.occurred_at, !!t.time_assumed)]
       .filter(Boolean).join(' · ');
   const body = (
     <View style={[styles.recent, !last && styles.recentLine]}>
@@ -270,7 +271,7 @@ export default function Home() {
 
   // Needs attention: transactions to categorize, then budgets that are over their limit.
   const attention: AttentionItem[] = [];
-  const pending = txns.filter((t) => t.needs_review === 1);
+  const pending = txns.filter((t) => t.needs_review === 1 && isCounted(t));
   if (pending.length > 0) {
     const oldest = pending.reduce((a, b) => (a.occurred_at < b.occurred_at ? a : b));
     const weekday = new Date(oldest.occurred_at).toLocaleDateString('en-US', { weekday: 'long' });

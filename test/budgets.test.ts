@@ -49,14 +49,14 @@ assert.equal(transport.pct, 0.9);
 assert.equal(lines.length, 3);
 assert.equal(budgetLines(month, cats, null).length, 2);
 
-// Spend per category: subs roll up into the parent; credits, transfers and loans are skipped.
+// Spend per category: subs roll up into the parent; credits, transfers and repayments are skipped.
 const by = spentByCategory([
   txn({ amount: 100, category_id: 1 }),
   txn({ amount: 50, category_id: 2 }),
   txn({ amount: 70, category_id: 3 }),
   txn({ amount: 999, category_id: 1, type: 'credit' }),
   txn({ amount: 999, category_id: 1, is_transfer: 1 }),
-  txn({ amount: 999, category_id: 1, loan_id: 5 }),
+  txn({ amount: 999, category_id: 1, loan_id: 5, loan_payment_id: 1 }),
   txn({ amount: 999 }),
 ], cats);
 assert.equal(by.get(1), 150);

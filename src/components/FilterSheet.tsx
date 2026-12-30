@@ -19,7 +19,7 @@ interface Props {
   onClose: () => void;
 }
 
-type SectionId = 'date' | 'account' | 'category' | 'person';
+type SectionId = 'date' | 'account' | 'category' | 'tag' | 'person';
 
 function toggle<T>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
@@ -238,6 +238,15 @@ export function FilterSheet({ visible, cats, merchants, accounts, value, onApply
             ) : null}
             {renderGroup('expense', 'Spend')}
             {renderGroup('income', 'Income')}
+          </Section>
+
+          <Section
+            title="Tag" summary={draft.lent ? 'Lent' : 'Any'}
+            open={open === 'tag'} onToggle={() => toggleSection('tag')}
+          >
+            <View style={styles.chips}>
+              <Chip label="Lent" selected={draft.lent} onPress={() => setDraft({ ...draft, lent: !draft.lent })} />
+            </View>
           </Section>
 
           <Section

@@ -41,7 +41,7 @@ const mo = flowGroups([
   txn({ amount: 20, occurred_at: '2026-12-07T10:00:00' }),
   txn({ amount: 5, occurred_at: '2026-12-29T10:00:00' }),
   txn({ amount: 999, is_transfer: 1, occurred_at: '2026-12-02T10:00:00' }),
-  txn({ amount: 888, loan_id: 3, occurred_at: '2026-12-02T10:00:00' }),
+  txn({ amount: 888, loan_id: 3, loan_payment_id: 1, occurred_at: '2026-12-02T10:00:00' }),
 ], mr, 'month', today, 10);
 // This month stops at today, so the last week is cut short and later weeks are left out.
 assert.deepEqual(mo.map((g) => g.label), ['1–7', '8–10']);

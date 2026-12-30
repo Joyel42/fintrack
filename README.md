@@ -11,6 +11,7 @@ A personal finance tracker for iOS and Android, built with Expo and React Native
 - **Budgets**: monthly limits per category, with local notifications when spending crosses a threshold.
 - **Insights**: charts and drill-down by category over any date range.
 - **Plan**: budgets, categories, credit cards and a lend & borrow ledger.
+- **Lend & split**: mark a payment as lent, or split it equally or by custom amounts, with or without you. The full payment still counts as spending, in its own category with a Lent tag you can filter by; repayments count as income, and what each person owes is tracked in the ledger, linked to the payment.
 - **Import**: bring in history from Excel (`.xlsx`) or CSV files.
 - **Privacy**: optional Face ID or fingerprint lock. The inbox secret is kept in the keychain (`expo-secure-store`), never in backups.
 - **Customizable layout**: reorder or hide cards on each page. Light and dark appearance.
